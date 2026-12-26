@@ -22,7 +22,18 @@
   power-up does not start the fan, like everything else here. To change what each position does,
   edit `fan::Switch::update`.
 
+- **Settings page on the LAN** (`src/web.cpp`), a separate small server rather than WiFiManager's
+  web portal: that one has no login on ESP8266 and also serves Wi-Fi changes and firmware upload.
+  Digest login with the OTA password (off without one), because whoever can change the broker
+  address receives the stored MQTT password. Stored passwords are never sent back; posts from other
+  origins are refused; a save reconnects MQTT without restarting, so the fan keeps running.
+- **Serial messages are in Portuguese** and never include a password.
+
 ## Known limits
+- The settings page is plain HTTP: a new MQTT password typed there crosses the LAN in clear text.
+- A slow or broken request to that page can stall the loop (button, switch) for a few seconds.
+- The MQTT library does not report why a session failed; the broker log does.
+- If the old broker address was unreachable, moving to the new one can take a minute or two.
 - While the portal is connecting to the Wi-Fi just typed (up to 15 s), the button does not respond.
 - WiFiManager's own labels (Configure WiFi, Save, Exit) are in English.
 - With Wi-Fi already connected, the portal page is also reachable from the LAN during its 5 minutes.

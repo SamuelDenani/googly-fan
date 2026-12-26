@@ -44,6 +44,11 @@ Não grave a placa, não abra a serial e não suba nada no homelab sem o usuári
   usuário o que cada posição faz.
 - Portal (`src/portal.cpp`): Wi-Fi, broker, usuário, senha e senha OTA, guardados na flash. Senha
   nunca vem preenchida (vazio mantém). `setDebugOutput(false)`. Bloqueie `/update`, `/u` e `/erase`.
+- Página de configuração na rede local (`src/web.cpp`), com a senha OTA: trocar o broker sem voltar
+  ao AP. Nunca devolve senha salva, confere `Origin` e reconecta sem reiniciar.
+- Serial diz o que aconteceu (boot, IP do Wi-Fi, estado do MQTT), sem senhas. Sem isso, placa
+  offline não se diagnostica; o motivo da recusa está no log do Mosquitto.
+- Campos de senha com `autocomplete=new-password`, senão o celular preenche outra senha.
 - OTA só com senha de 8+ caracteres; a mesma senha protege o AP do portal. No `onStart`, atuadores
   no estado seguro.
 - Sem segredo no código nem no repositório.

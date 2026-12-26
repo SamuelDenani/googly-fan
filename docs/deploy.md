@@ -107,7 +107,8 @@ pio run -t upload
 pio device monitor
 ```
 
-Sem configuração, deve aparecer `portal: open`.
+A serial mostra `boot: servidor ...`, depois `wifi: conectado, IP ...` e `mqtt: conectado`.
+Sem servidor configurado, aparece `portal: aberto`.
 
 ### 2. Portal
 
@@ -124,6 +125,12 @@ Sem configuração, deve aparecer `portal: open`.
 
 Errou algo? Segure o botão 5 s. Daí em diante a rede `googly-fan` pede a senha OTA.
 O portal fecha sozinho em 5 minutos.
+
+### Mudar o servidor depois, pela rede de casa
+
+Abra `http://<IP da placa>/` (o IP sai na serial) ou `http://fan.local/`. Usuário `admin`, senha = a
+**senha OTA**. Dá para trocar endereço, porta, usuário e senha MQTT; o Wi-Fi não muda, o ventilador
+não para e a placa reconecta sozinha. Sem senha OTA salva, a página fica desligada.
 
 ### 3. Conferir antes de ligar na rede
 
@@ -184,6 +191,9 @@ claude mcp add --transport http googly-fan http://localhost:8790/mcp
 docker compose -f ~/Code/googly-fan/deploy/compose.yaml logs --tail 50
 ```
 
-- Tela "Placa offline": confira no monitor serial se a placa conectou; IP e senha no portal.
+- Tela "Placa offline": veja o motivo no log do broker:
+  `docker compose -f ~/Code/googly-fan/deploy/compose.yaml logs --tail 20 mosquitto`.
+  `not authorised` = usuário ou senha errados na placa: usuário `fan`, senha `MQTT_PASSWORD_FAN`
+  (não a `SERVER`). Nenhuma linha com `fan` = endereço, porta, Wi-Fi ou firewall.
 - Erro 421 no navegador: abra por IP, `.local` ou `.ts.net`, ou suba com `env ALLOWED_HOSTS=<nome> ./up.sh`.
 - Parar tudo: `docker compose -f ~/Code/googly-fan/deploy/compose.yaml down`.

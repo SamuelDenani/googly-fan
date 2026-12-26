@@ -29,6 +29,12 @@ class Controller {
   uint32_t since_ = 0;
 };
 
+// Port typed in a form: 1..65535, digits only. 0 means invalid.
+int parsePort(const char* text);
+
+// CSRF check: no Origin (not a browser form) or exactly this board.
+bool sameOrigin(const char* origin, const char* host);
+
 enum class Press { kNone, kShort, kHold };
 
 class Button {

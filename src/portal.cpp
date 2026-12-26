@@ -6,6 +6,8 @@
 
 #include <memory>
 
+#include "fan.h"
+
 namespace {
 
 constexpr uint16_t kPortalTimeoutS = 300;
@@ -21,9 +23,11 @@ struct Portal {
         port("port", "Porta MQTT", (snprintf(portText, sizeof(portText), "%u", s.port), portText), 5),
         user("user", "Usuário MQTT", s.user, sizeof(s.user) - 1),
         // Passwords are never prefilled: empty keeps the stored one.
-        pass("pass", "Senha MQTT (vazio = manter)", "", sizeof(s.pass) - 1, " type='password'"),
+        // autocomplete=new-password keeps the phone from filling in some other saved password.
+        pass("pass", "Senha MQTT (vazio = manter)", "", sizeof(s.pass) - 1,
+             " type='password' autocomplete='new-password'"),
         ota("ota", "Senha OTA, 8+ caracteres (vazio = manter)", "", sizeof(s.otaPass) - 1,
-            " type='password'") {}
+            " type='password' autocomplete='new-password'") {}
 };
 
 std::unique_ptr<Portal> portal;
@@ -40,9 +44,9 @@ void save() {
   Settings& s = *target;
   copy(s.host, sizeof(s.host), portal->host.getValue());
   copy(s.user, sizeof(s.user), portal->user.getValue());
-  const long port = strtol(portal->port.getValue(), nullptr, 10);
-  s.port = (port > 0 && port <= 65535) ? port : 1883;
-  if (strlen(portal->pass.getValue()) > 0) strlcpy(s.pass, portal->pass.getValue(), sizeof(s.pass));
+  const int port = fan::parsePort(portal->port.getValue());
+  s.port = port ? port : 1883;
+  if (strlen(portal->pass.getValue()) > 0) copy(s.pass, sizeof(s.pass), portal->pass.getValue());
   if (strlen(portal->ota.getValue()) >= kMinOtaPassword) {
     strlcpy(s.otaPass, portal->ota.getValue(), sizeof(s.otaPass));
   }
@@ -85,7 +89,7 @@ void openPortal(Settings& settings) {
   // Open network only until an OTA password exists; afterwards it protects the AP too.
   const bool locked = strlen(settings.otaPass) >= kMinOtaPassword;
   wm.startConfigPortal("googly-fan", locked ? settings.otaPass : nullptr);
-  Serial.println("portal: open");
+  Serial.println("portal: aberto (rede googly-fan, http://192.168.4.1)");
 }
 
 bool portalActive() { return static_cast<bool>(portal); }
@@ -96,12 +100,12 @@ void portalLoop() {
   if (portal->wm.getConfigPortalActive()) return;
 
   if (saved) {
-    Serial.println("portal: saved, restarting");
+    Serial.println("portal: salvo, reiniciando");
     delay(100);
     ESP.restart();
   }
   portal.reset();
   WiFi.mode(WIFI_STA);
   WiFi.begin();
-  Serial.println("portal: closed");
+  Serial.println("portal: fechado");
 }

@@ -8,6 +8,7 @@
 #include "fan.h"
 #include "portal.h"
 #include "settings.h"
+#include "web.h"
 
 namespace {
 
@@ -21,6 +22,7 @@ constexpr char kTopicSet[] = "home/fan/speed/set";
 constexpr char kTopicState[] = "home/fan/speed/state";
 constexpr char kTopicAvailability[] = "home/fan/availability";
 constexpr uint32_t kMqttRetryMs = 5000;
+constexpr uint32_t kWifiLogMs = 30000;
 
 Settings settings;
 fan::Controller controller;
@@ -36,6 +38,8 @@ bool announceOnline = false;
 bool stateDirty = false;
 bool otaStarted = false;
 uint32_t lastMqttAttemptMs = 0;
+bool wifiWasUp = false;
+uint32_t lastWifiLogMs = 0;
 
 // Relay module is active LOW. Releases before engaging, so both are never on.
 void writeRelays(int speed) {
@@ -52,14 +56,35 @@ void onMessage(char* topic, char* payload, AsyncMqttClientMessageProperties prop
   if (speed >= 0) pendingSpeed = speed;
 }
 
-void setupMqtt() {
+void applyBroker() {
   mqtt.setServer(settings.host, settings.port);
-  mqtt.setClientId(kDeviceId);
   mqtt.setCredentials(settings.user, settings.pass);
+}
+
+// Saved on the web page: reconnect in place, so the fan keeps running.
+void onBrokerChanged() {
+  mqtt.disconnect(true);
+  applyBroker();
+  lastMqttAttemptMs = millis();
+  Serial.printf("config: servidor agora é %s:%u, usuário %s\n", settings.host, settings.port,
+                settings.user);
+}
+
+void setupMqtt() {
+  applyBroker();
+  mqtt.setClientId(kDeviceId);
   mqtt.setKeepAlive(15);
   mqtt.setCleanSession(true);
   mqtt.setWill(kTopicAvailability, 1, true, "offline");
-  mqtt.onConnect([](bool) { justConnected = true; });
+  mqtt.onConnect([](bool) {
+    justConnected = true;
+    Serial.println("mqtt: conectado");
+  });
+  // The library gives no reason: a refused login and an unreachable host look the same.
+  mqtt.onDisconnect([](AsyncMqttClientDisconnectReason) {
+    Serial.printf("mqtt: sem sessão com %s:%u (servidor inalcançável, ou usuário/senha recusados)\n",
+                  settings.host, settings.port);
+  });
   mqtt.onMessage(onMessage);
 }
 
@@ -85,6 +110,29 @@ void mqttLoop(uint32_t now) {
   if (announceOnline && !stateDirty) {
     announceOnline = mqtt.publish(kTopicAvailability, 1, true, "online") == 0;
   }
+}
+
+void wifiLoop(uint32_t now) {
+  const bool up = WiFi.status() == WL_CONNECTED;
+  if (up != wifiWasUp) {
+    wifiWasUp = up;
+    if (!up) {
+      Serial.println("wifi: caiu");
+    } else {
+      const String ip = WiFi.localIP().toString();
+      Serial.printf("wifi: conectado, IP %s\n", ip.c_str());
+      if (strlen(settings.otaPass) < kMinOtaPassword) {
+        Serial.println("web: desligada, falta salvar uma senha OTA no portal");
+      } else {
+        Serial.printf("web: http://%s/ (usuário admin, senha OTA)\n", ip.c_str());
+      }
+    }
+  } else if (!up && now - lastWifiLogMs >= kWifiLogMs) {
+    lastWifiLogMs = now;
+    Serial.println("wifi: sem conexão");
+  }
+  if (up) webStart(settings, onBrokerChanged);
+  webLoop(mqtt.connected());
 }
 
 void otaLoop() {
@@ -113,6 +161,9 @@ void setup() {
   Serial.begin(115200);
 
   loadSettings(settings);
+  Serial.printf("\nboot: servidor %s:%u, usuário %s, senha MQTT %s\n",
+                settings.host[0] ? settings.host : "(nenhum)", settings.port, settings.user,
+                settings.pass[0] ? "salva" : "vazia");
   WiFi.mode(WIFI_STA);
   WiFi.hostname(kDeviceId);
   WiFi.setAutoReconnect(true);
@@ -135,17 +186,19 @@ void loop() {
   }
   if (controller.update(now)) {
     stateDirty = true;
-    Serial.printf("speed: %d\n", controller.engaged());
+    Serial.printf("velocidade: %d\n", controller.engaged());
   }
   writeRelays(controller.engaged());
 
   if (press == fan::Press::kHold && !portalActive()) {
     mqtt.disconnect(true);
+    webStop();  // the portal needs port 80
     openPortal(settings);
   }
   if (portalActive()) {
     portalLoop();
   } else {
+    wifiLoop(now);
     mqttLoop(now);
     otaLoop();
   }

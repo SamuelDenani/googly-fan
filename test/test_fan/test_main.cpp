@@ -145,6 +145,25 @@ void test_switch_bounce_is_ignored() {
   TEST_ASSERT_EQUAL(-1, s.update(false, 500));
 }
 
+void test_port_accepts_only_valid_numbers() {
+  TEST_ASSERT_EQUAL(1883, fan::parsePort("1883"));
+  TEST_ASSERT_EQUAL(65535, fan::parsePort("65535"));
+  TEST_ASSERT_EQUAL(0, fan::parsePort("65536"));
+  TEST_ASSERT_EQUAL(0, fan::parsePort("99999999999999999999"));
+  TEST_ASSERT_EQUAL(0, fan::parsePort("18a3"));
+  TEST_ASSERT_EQUAL(0, fan::parsePort("-1"));
+  TEST_ASSERT_EQUAL(0, fan::parsePort(""));
+}
+
+void test_forms_from_other_sites_are_refused() {
+  TEST_ASSERT_TRUE(fan::sameOrigin("", "192.168.0.5"));
+  TEST_ASSERT_TRUE(fan::sameOrigin("http://192.168.0.5", "192.168.0.5"));
+  TEST_ASSERT_TRUE(fan::sameOrigin("http://fan.local", "fan.local"));
+  TEST_ASSERT_FALSE(fan::sameOrigin("http://evil.example", "192.168.0.5"));
+  TEST_ASSERT_FALSE(fan::sameOrigin("http://192.168.0.50", "192.168.0.5"));
+  TEST_ASSERT_FALSE(fan::sameOrigin("null", "192.168.0.5"));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_parse_accepts_only_the_three_speeds);
@@ -162,5 +181,7 @@ int main() {
   RUN_TEST(test_switch_position_at_power_up_is_ignored);
   RUN_TEST(test_switch_change_commands_once_after_debounce);
   RUN_TEST(test_switch_bounce_is_ignored);
+  RUN_TEST(test_port_accepts_only_valid_numbers);
+  RUN_TEST(test_forms_from_other_sites_are_refused);
   return UNITY_END();
 }
