@@ -123,7 +123,8 @@ Sem servidor configurado, aparece `portal: aberto`.
    porta `1883`; usuário `fan`; senha MQTT = `MQTT_PASSWORD_FAN`; a senha OTA.
 4. Salve. A placa reinicia e a tela deve mostrar "Ao vivo".
 
-Errou algo? Segure o botão 5 s. Daí em diante a rede `googly-fan` pede a senha OTA.
+Errou algo? Segure o botão 5 s: o LED da placa pisca enquanto o portal está aberto. Com o Wi-Fi
+conectado, ele também abre em `http://<IP da placa>/`. Daí em diante a rede `googly-fan` pede a senha OTA.
 O portal fecha sozinho em 5 minutos.
 
 ### Mudar o servidor depois, pela rede de casa

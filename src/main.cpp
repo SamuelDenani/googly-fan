@@ -158,6 +158,8 @@ void setup() {
   pinMode(SPEED_2_RELAY, OUTPUT);
   pinMode(BUTTON, INPUT_PULLUP);
   pinMode(SWITCH, INPUT_PULLUP);
+  digitalWrite(LED_BUILTIN, HIGH);  // onboard LED is active LOW
+  pinMode(LED_BUILTIN, OUTPUT);
   Serial.begin(115200);
 
   loadSettings(settings);
@@ -195,6 +197,8 @@ void loop() {
     webStop();  // the portal needs port 80
     openPortal(settings);
   }
+  // Blinks while the portal is open: otherwise nothing shows the hold worked.
+  digitalWrite(LED_BUILTIN, portalActive() && now / 250 % 2 ? LOW : HIGH);
   if (portalActive()) {
     portalLoop();
   } else {
