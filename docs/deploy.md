@@ -225,6 +225,8 @@ curl -s -o /dev/null -w '%{http_code}\n' https://fan.samueldenani.com/
 
 Não dá para editar depois: para trocar o token, remova o conector e cadastre de novo.
 O Claude Code logado na mesma conta usa o mesmo conector.
+Abra uma conversa nova: as que já estavam abertas não enxergam as ferramentas. Confira também o nome
+do conector, que pode aparecer igual ao de outro do mesmo domínio.
 
 ### Desligar o acesso de fora
 

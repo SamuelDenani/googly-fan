@@ -1,12 +1,21 @@
 ---
 name: novo-dispositivo-esp-homelab
-description: Cria um novo dispositivo ESP8266/ESP32 no homelab - contrato MQTT, firmware com portal e OTA, servidor com PWA e MCP, placa simulada, testes e segurança de rede elétrica. Use quando o usuário quiser controlar ou medir algo com um ESP pelo celular ou por um agente.
+description: Cria um novo dispositivo ESP8266/ESP32 no homelab - contrato MQTT, firmware com portal e OTA, servidor com PWA e MCP, publicação opcional do MCP como conector do claude.ai, placa simulada, testes e segurança de rede elétrica. Use quando o usuário quiser controlar ou medir algo com um ESP pelo celular, pelo chat ou por um agente.
 ---
 
 # Novo dispositivo ESP no homelab
 
-Este repositório (ventilador de 2 relés) é o exemplo que funciona. Copie a forma e troque o domínio.
-Se o dispositivo não tiver atuador ou rede elétrica, pule o que não se aplica.
+O repositório `~/Code/googly-fan` (ventilador com 2 relés) é o exemplo que funciona. Copie a forma e
+troque o domínio. Se o dispositivo não tiver atuador ou rede elétrica, pule o que não se aplica.
+
+## Arquivos de referência (em `googly-fan`)
+
+Esta skill não os carrega. Leia-os antes de escrever o dispositivo novo; sem acesso a eles, diga isso.
+
+- Contrato e porquês: `docs/mqtt-contract.md`, `docs/decisions.md`, `docs/server.md`, `docs/deploy.md`.
+- Firmware: `platformio.ini`, `src/`, `lib/fan/`, `test/test_fan/`.
+- Servidor: `server/` (`src/`, `public/`, `sim/`, `test/`, `e2e/`, `Dockerfile`).
+- Deploy: `deploy/` (`compose.yaml`, `up.sh`, `mosquitto/`).
 
 ## Ordem
 
@@ -61,14 +70,41 @@ Não grave a placa, não abra a serial e não suba nada no homelab sem o usuári
 - Comando sem confirmação é descartado. O `mqtt.js` reenvia QoS 1 pendente ao reconectar e ligaria o
   aparelho minutos depois: use `removeOutgoingMessage` e tenha teste para isso.
 - Só LAN e tailnet. Valide `Origin` e `Host` (um navegador na rede pode ser usado contra o serviço).
-- MCP pelo claude.ai, só se o usuário pedir: porta separada só com `/mcp` (o resto 404), token Bearer
-  de 32+ comparado em tempo constante, túnel Cloudflare próprio em profile do compose, sem publicar a porta.
+- O painel nunca vai para a internet. No celular, fora da LAN, é pela tailnet.
 - Segredos pelo Bitwarden Secrets Manager na subida (`deploy/up.sh`), nunca em `.env`. Você não gera
   nem grava segredo: o usuário cria.
-- Celular: HTTPS para instalar o PWA vem do `tailscale serve` (nunca `funnel`).
+- Celular: HTTPS para instalar o PWA vem de `tailscale serve --bg --https=<porta livre> <URL local>`
+  (nunca `funnel`). Antes de escolher a porta, veja `tailscale serve status`.
+- Outro dispositivo já ocupa portas no mesmo host: confira as da web e do MQTT antes de subir.
 
 Pergunte onde fica o botão físico: com a placa fechada no aparelho, o FLASH não se alcança.
-Antes de sugerir porta no `tailscale serve`, veja `tailscale serve status`.
+
+## MCP como conector do claude.ai (só se o usuário pedir)
+
+Confirmado de ponta a ponta no ventilador: publicar, cadastrar e comandar pelo chat.
+
+No código:
+
+- Porta separada que só responde `/mcp` (o resto 404), sem publicar no host. `/mcp` exige token
+  Bearer de 32+ caracteres, comparado em tempo constante e nunca escrito em log. Sem token, a porta
+  pública nem abre.
+- `cloudflared` em profile do compose, numa rede em que ele só alcança o app, não o broker.
+- Teste: sem token 401, token errado 401, token certo lista as ferramentas, painel pela porta pública 404.
+
+Passos do usuário (a conta e os segredos são dele):
+
+1. No Bitwarden, `<ID>_MCP_TOKEN` (32+) e `<ID>_TUNNEL_TOKEN` (aqui o prefixo é `FAN`).
+2. Na Cloudflare, um túnel **próprio** por serviço (dois lugares com o mesmo token dividem o tráfego),
+   com endereço `<nome>.<domínio>`, tipo HTTP, apontando para `app:<porta só MCP>`. Nunca a do painel.
+3. Em `deploy/`: `env COMPOSE_PROFILES=tunnel ./up.sh`.
+4. `curl -s -o /dev/null -w '%{http_code}' -X POST https://<nome>.<domínio>/mcp` deve dar 401, e a
+   raiz do endereço, 404.
+5. Em claude.ai, "Add custom connector": a URL com `/mcp`, "API key" como "Authorization: Bearer".
+6. Confira o nome do conector: o daqui apareceu igual ao de outro conector do mesmo domínio.
+7. Abra uma **conversa nova**: as abertas antes do cadastro não enxergam as ferramentas.
+
+Primeiro comando no aparelho real, só quando o usuário pedir e com alguém perto: ler o estado,
+desligar, ligar, conferindo a confirmação da placa a cada passo.
 
 ## Testes
 
@@ -76,6 +112,14 @@ Antes de sugerir porta no `tailscale serve`, veja `tailscale serve status`.
 - No `server/`: `npm test` (sem Docker) e `npm run e2e` (compose real, placa simulada, portas livres,
   derruba tudo no fim). O e2e passa pela interface e pelo MCP e confere o que a ACL nega.
 - Diga o que só o hardware prova: relés, botão, portal, OTA, reconexão de Wi-Fi.
+
+## Problemas que já apareceram
+
+- Placa offline: veja o log do Mosquitto. `not authorised` = usuário ou senha MQTT errados na placa.
+- O portal não aparece: grave pelo USB (com as precauções abaixo).
+- Não ligue a placa com o botão do `D3` apertado: ela entra em modo de gravação.
+- Publicar na internet um atuador com defeito (relé colado) é pior: o software não desliga. Resolva
+  o hardware antes.
 
 ## Segurança na rede elétrica
 
