@@ -178,12 +178,58 @@ pio run -e nodemcuv2_ota -t upload
 
 Se `fan.local` não resolver, acrescente `--upload-port <IP da placa>`.
 
-## C. MCP
+## C. MCP no claude.ai
 
-No mesmo Mac do servidor:
+Só o `/mcp` vai para a internet, e só com o token. O painel continua na rede de casa e na tailnet.
+
+**Antes:** quem tiver o token liga o ventilador de qualquer lugar. Com o módulo de relés suspeito,
+só publique depois de trocá-lo: um contato colado não desliga por software, só pelo plugue.
+
+### 1. Token (Bitwarden, no mesmo projeto)
+
+Crie `FAN_MCP_TOKEN`, gerado no Bitwarden, só letras e números, **32 ou mais** caracteres.
+
+### 2. Túnel (Cloudflare Zero Trust)
+
+1. Networks → Tunnels → Create a tunnel → Cloudflared, nome `googly-fan`. É um túnel novo: não reaproveite o da ponte.
+2. Copie só o token (o texto longo depois de `--token`) para um segredo `FAN_TUNNEL_TOKEN` no Bitwarden.
+   Não rode o comando que a Cloudflare mostra.
+3. Em Public Hostname (ou "Published application routes"): `fan.samueldenani.com`, tipo `HTTP`,
+   URL `app:8791`. **Nunca `8790`.** Não ponha Cloudflare Access na frente.
+
+### 3. Subir com o túnel
 
 ```sh
-claude mcp add --transport http googly-fan http://localhost:8790/mcp
+cd ~/Code/googly-fan/deploy
+```
+
+```sh
+env COMPOSE_PROFILES=tunnel ./up.sh
+```
+
+### 4. Conferir (esperado: 401 e 404)
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://fan.samueldenani.com/mcp
+```
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' https://fan.samueldenani.com/
+```
+
+### 5. Conector
+
+1. Abra `https://claude.ai/customize/connectors` → "Add custom connector".
+2. URL `https://fan.samueldenani.com/mcp`.
+3. Entrada "API key", opção "Authorization: Bearer". Cole o `FAN_MCP_TOKEN`.
+
+Não dá para editar depois: para trocar o token, remova o conector e cadastre de novo.
+O Claude Code logado na mesma conta usa o mesmo conector.
+
+### Desligar o acesso de fora
+
+```sh
+docker compose -f ~/Code/googly-fan/deploy/compose.yaml --profile tunnel stop tunnel
 ```
 
 ## Se algo falhar
@@ -197,4 +243,4 @@ docker compose -f ~/Code/googly-fan/deploy/compose.yaml logs --tail 50
   `not authorised` = usuário ou senha errados na placa: usuário `fan`, senha `MQTT_PASSWORD_FAN`
   (não a `SERVER`). Nenhuma linha com `fan` = endereço, porta, Wi-Fi ou firewall.
 - Erro 421 no navegador: abra por IP, `.local` ou `.ts.net`, ou suba com `env ALLOWED_HOSTS=<nome> ./up.sh`.
-- Parar tudo: `docker compose -f ~/Code/googly-fan/deploy/compose.yaml down`.
+- Parar tudo: `docker compose -f ~/Code/googly-fan/deploy/compose.yaml --profile tunnel down`.

@@ -1,5 +1,6 @@
 // Browsers on the LAN can be tricked into calling this service: DNS rebinding (Host) and
 // cross-site requests (Origin) are refused here.
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
 
 const HOST = /^(\[[0-9a-f:.]+\]|[a-z0-9._-]+)(?::\d{1,5})?$/;
@@ -25,4 +26,11 @@ export function originAllowed(origin: string | undefined, host: string): boolean
   } catch {
     return false;
   }
+}
+
+const sha = (value: string) => createHash('sha256').update(value).digest();
+
+/** Constant time: both sides are hashed first, so neither content nor length leaks. */
+export function bearerAllowed(header: string | undefined, token: string): boolean {
+  return timingSafeEqual(sha(header ?? ''), sha(`Bearer ${token}`));
 }

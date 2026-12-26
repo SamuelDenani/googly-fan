@@ -14,10 +14,14 @@ const fan = new Fan({
   password,
 });
 const allowedHosts = (env.ALLOWED_HOSTS ?? '').toLowerCase().split(/[\s,]+/).filter(Boolean);
-const app = createApp({ fan, allowedHosts });
+const mcpToken = env.FAN_MCP_TOKEN ?? '';
+const app = createApp({ fan, allowedHosts, mcpToken });
 const port = Number(env.PORT ?? 8790);
 const bind = env.BIND ?? '0.0.0.0';
 app.server.listen(port, bind, () => console.log(`googly-fan on http://${bind}:${port}`));
+// Only the tunnel talks to this port; compose does not publish it.
+app.publicServer?.listen(8791, bind, () => console.log('public MCP listener on port 8791'));
+if (mcpToken && !app.publicServer) console.error('FAN_MCP_TOKEN is shorter than 32 characters: public MCP is off.');
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => void Promise.all([app.close(), fan.close()]).then(() => process.exit(0)));

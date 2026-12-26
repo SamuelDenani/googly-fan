@@ -39,3 +39,13 @@
 - With Wi-Fi already connected, the portal page is also reachable from the LAN during its 5 minutes.
 - The broker address should be an IP; `.local` names are not resolved by the board.
 - MQTT has no TLS: passwords cross the LAN in clear text.
+
+## Remote MCP
+
+- **Bearer token, no OAuth.** claude.ai's custom connector sends an "API key" as
+  `Authorization: Bearer`, as used by homelab-ponte (its docs/duet.md, checked 2026-12-13).
+- **A second port instead of checking the Host header**, so no header trick turns a public request
+  into a LAN one. If the tunnel is pointed at 8790 by mistake, the host check answers 421.
+- **Its own Cloudflare tunnel and token** (`FAN_TUNNEL_TOKEN`): two connectors on one token share
+  the traffic.
+- **The tunnel container only shares a network with the app**, not with the broker.

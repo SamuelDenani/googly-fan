@@ -1,5 +1,6 @@
 # Start with ./up.sh, which gets the secrets from Bitwarden Secrets Manager.
 # LAN and tailnet only: never forward these ports on the router.
+# The one exception is opt-in: the `tunnel` profile publishes /mcp alone (port 8791, token required).
 # The passwords default to empty so `docker compose ps/logs/down` work without them;
 # both services refuse to start with an empty one.
 name: googly-fan
@@ -35,6 +36,8 @@ services:
       MQTT_USERNAME: server
       MQTT_PASSWORD: ${MQTT_PASSWORD_SERVER:-}
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
+      FAN_MCP_TOKEN: ${FAN_MCP_TOKEN:-}
+    networks: [default, tunnel]
     ports:
       - "${WEB_BIND:-0.0.0.0}:${WEB_PORT:-8790}:8790"
     read_only: true
@@ -46,3 +49,23 @@ services:
       start_period: 10s
       start_interval: 1s
     mem_limit: 128m
+
+  # Off unless asked: COMPOSE_PROFILES=tunnel ./up.sh. Its own tunnel and token.
+  # It shares a network with the app only, so it cannot reach the broker.
+  tunnel:
+    profiles: [tunnel]
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${FAN_TUNNEL_TOKEN:-}
+    depends_on:
+      - app
+    networks: [tunnel]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+
+networks:
+  tunnel: {}

@@ -184,3 +184,57 @@ test('MCP tools: read, set with confirmation, and errors', async () => {
   assert.match(JSON.stringify(slow.content), /did not confirm/);
   await client.close();
 });
+
+const TOKEN = 'k'.repeat(32);
+
+async function listen(server: import('node:http').Server) {
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+const post = (url: string, authorization?: string) =>
+  fetch(url, { method: 'POST', headers: { ...mcpHeaders, ...(authorization && { authorization }) }, body: initialize });
+
+test('public listener: only /mcp, only with the token', async () => {
+  const secured = createApp({ fan, mcpToken: TOKEN });
+  const lan = await listen(secured.server);
+  const internet = await listen(secured.publicServer!);
+  try {
+    for (const url of [`${internet}/mcp`, `${lan}/mcp`]) {
+      for (const wrong of [undefined, 'Bearer nope', `Bearer ${TOKEN}x`, TOKEN]) {
+        assert.equal((await post(url, wrong)).status, 401, `${url} ${wrong}`);
+      }
+    }
+    for (const path of ['/', '/index.html', '/app.js', '/healthz', '/ws', '/mcp/', `/mcp/${TOKEN}`, '/.well-known/oauth-authorization-server']) {
+      for (const method of ['GET', 'POST']) {
+        const res = await fetch(internet + path, { method, headers: { authorization: `Bearer ${TOKEN}` } });
+        assert.equal(res.status, 404, `${method} ${path}`);
+      }
+    }
+    const socket = new WebSocket(`${internet.replace('http', 'ws')}/ws`);
+    await once(socket, 'error');
+
+    // The token holder gets the tools, whatever Host the tunnel forwards.
+    const client = new Client({ name: 'remote', version: '1' });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${internet}/mcp`), {
+        requestInit: { headers: { authorization: `Bearer ${TOKEN}` } },
+      }),
+    );
+    const { tools } = await client.listTools();
+    assert.deepEqual(tools.map((t) => t.name).sort(), ['get_fan_state', 'set_fan_speed']);
+    await client.close();
+    assert.equal((await fetch(`${lan}/`)).status, 200, 'the panel stays open on the LAN');
+  } finally {
+    await secured.close();
+  }
+});
+
+test('no token, or a short one: nothing to publish', () => {
+  for (const mcpToken of [undefined, '', 'k'.repeat(31)]) {
+    const unpublished = createApp({ fan, mcpToken });
+    assert.equal(unpublished.publicServer, undefined);
+    void unpublished.close();
+  }
+});

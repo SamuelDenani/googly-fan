@@ -11,4 +11,5 @@ Os passos estão em [docs/deploy.md](docs/deploy.md).
 | Gravar a placa e configurar o portal | pediu para eu não gravar | deploy.md B |
 | Ligar a chave (D5 e G) e o carregador 5 V | montagem é sua | deploy.md B4 e "Alimentação da placa" |
 | Confirmar o comportamento da chave | escolhi: abrir desliga, só a mudança manda, boot sempre desligado | deploy.md B4 |
+| Publicar o MCP (token, túnel, conector) | a conta é sua, e abre o ventilador para a internet | deploy.md C |
 | Decidir onde fica o botão | o portal só abre pelo botão do D3, que fica preso dentro do ventilador | deploy.md B5 |

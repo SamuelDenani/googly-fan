@@ -9,6 +9,7 @@
 #        BWS_PROJECT_ID    optional, limits bws to one project
 #        ALLOWED_HOSTS     optional, extra host names (not secret)
 #        WEB_PORT MQTT_PORT WEB_BIND MQTT_BIND   optional
+#        COMPOSE_PROFILES=tunnel  also publishes /mcp (needs FAN_MCP_TOKEN, FAN_TUNNEL_TOKEN)
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -31,7 +32,7 @@ if [ "${1:-}" = --reset-token ] && has_keychain; then
 fi
 
 # A value left over in this terminal must not pass for one that came from Bitwarden.
-unset MQTT_PASSWORD_SERVER MQTT_PASSWORD_FAN
+unset MQTT_PASSWORD_SERVER MQTT_PASSWORD_FAN FAN_MCP_TOKEN FAN_TUNNEL_TOKEN
 
 save=false
 if [ -z "${BWS_ACCESS_TOKEN:-}" ]; then

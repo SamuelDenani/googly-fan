@@ -61,6 +61,8 @@ Não grave a placa, não abra a serial e não suba nada no homelab sem o usuári
 - Comando sem confirmação é descartado. O `mqtt.js` reenvia QoS 1 pendente ao reconectar e ligaria o
   aparelho minutos depois: use `removeOutgoingMessage` e tenha teste para isso.
 - Só LAN e tailnet. Valide `Origin` e `Host` (um navegador na rede pode ser usado contra o serviço).
+- MCP pelo claude.ai, só se o usuário pedir: porta separada só com `/mcp` (o resto 404), token Bearer
+  de 32+ comparado em tempo constante, túnel Cloudflare próprio em profile do compose, sem publicar a porta.
 - Segredos pelo Bitwarden Secrets Manager na subida (`deploy/up.sh`), nunca em `.env`. Você não gera
   nem grava segredo: o usuário cria.
 - Celular: HTTPS para instalar o PWA vem do `tailscale serve` (nunca `funnel`).

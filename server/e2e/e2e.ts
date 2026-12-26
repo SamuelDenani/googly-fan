@@ -30,6 +30,7 @@ async function freePort(): Promise<number> {
 const webPort = await freePort();
 const mqttPort = await freePort();
 const passwords = { server: randomBytes(16).toString('hex'), fan: randomBytes(16).toString('hex') };
+const mcpToken = randomBytes(24).toString('hex');
 const env = {
   ...process.env,
   MQTT_PASSWORD_SERVER: passwords.server,
@@ -39,6 +40,8 @@ const env = {
   WEB_BIND: '127.0.0.1',
   MQTT_BIND: '127.0.0.1',
   ALLOWED_HOSTS: '',
+  FAN_MCP_TOKEN: mcpToken,
+  COMPOSE_PROFILES: '',
 };
 const project = `googly-fan-e2e-${process.pid}`;
 const composeArgs = ['compose', '-p', project, '-f', join(import.meta.dirname, '../../deploy/compose.yaml')];
@@ -93,13 +96,20 @@ try {
   assert.equal(sim.speed, 2);
 
   step('MCP path: tool -> broker -> board -> state');
-  await mcp.connect(new StreamableHTTPClientTransport(new URL(`http://${web}/mcp`)));
+  assert.equal((await fetch(`http://${web}/mcp`, { method: 'POST' })).status, 401);
+  const headers = { authorization: `Bearer ${mcpToken}` };
+  await mcp.connect(new StreamableHTTPClientTransport(new URL(`http://${web}/mcp`), { requestInit: { headers } }));
   const set = await mcp.callTool({ name: 'set_fan_speed', arguments: { speed: 1 } });
   assert.deepEqual(set.structuredContent, { online: true, speed: 1, pending: null });
   assert.equal(sim.speed, 1);
   const got = await mcp.callTool({ name: 'get_fan_state', arguments: {} });
   assert.deepEqual(got.structuredContent, set.structuredContent);
   await next(state({ speed: 1, pending: null }));
+
+  step('tunnel port: not published, 401 on /mcp, 404 elsewhere');
+  const probe = "Promise.all(['/mcp', '/', '/healthz'].map((p) => fetch('http://127.0.0.1:8791' + p, { method: p === '/mcp' ? 'POST' : 'GET' }).then((r) => r.status))).then((s) => console.log(s.join()))";
+  assert.equal((await compose('exec', '-T', 'app', 'node', '-e', probe)).stdout.trim(), '401,404,404');
+  await assert.rejects(compose('port', 'app', '8791').then(({ stdout }) => assert.match(stdout, /:[1-9]/)));
 
   step('physical button reaches the page');
   sim.press();

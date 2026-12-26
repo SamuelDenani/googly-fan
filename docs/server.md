@@ -66,7 +66,10 @@ Then open `https://<machine>.<tailnet>.ts.net` on the phone and add it to the ho
 
 ## MCP
 
-Streamable HTTP, stateless, at `/mcp`. Example:
+Streamable HTTP, stateless, at `/mcp`. With `FAN_MCP_TOKEN` set, every `/mcp` request needs
+`Authorization: Bearer <token>`. With 32 or more characters, port 8791 also serves `/mcp` and nothing
+else (404): that port, never published on the host, is what the opt-in `tunnel` service exposes.
+From claude.ai: [deploy.md](deploy.md), part C. On the LAN, without a token:
 
 ```sh
 claude mcp add --transport http googly-fan http://<machine>:8790/mcp
@@ -76,7 +79,8 @@ claude mcp add --transport http googly-fan http://<machine>:8790/mcp
 
 ## Security
 
-There is no app login: anyone on the LAN or tailnet can switch the fan. Never forward the
+The panel has no login: anyone on the LAN or tailnet can switch the fan; `/mcp` asks for the token
+when one is set. Never forward the
 ports on the router. What is enforced:
 
 - `Host` must be an IP literal, `localhost`, `*.local`, `*.ts.net` or in `ALLOWED_HOSTS`
