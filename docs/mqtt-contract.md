@@ -1,0 +1,41 @@
+# MQTT contract
+
+Single source of truth for firmware, server and simulated board. Change it here first.
+
+Device id: `fan` (MQTT client id and default MQTT username of the board).
+
+| Topic | Direction | Payload | QoS | Retain |
+|---|---|---|---|---|
+| `home/fan/speed/set` | server -> board | `0`, `1` or `2` | 1 | **no** |
+| `home/fan/speed/state` | board -> server | `0`, `1` or `2` | 1 | yes |
+| `home/fan/availability` | board -> server | `online` or `offline` | 1 | yes |
+
+Payloads are plain ASCII, exactly one of the listed values: no spaces, no newline, no JSON.
+
+## Board behaviour
+- Boots with both relays off (speed `0`), also after a power cut. Speed is never persisted.
+- A change turns both relays off, waits 500 ms, then engages at most one. `state` is published after
+  that, so it reports what the relays were told to do, not a measurement of the motor.
+- A new command (or button press) during the wait replaces the target and restarts the wait.
+- A command equal to the current speed republishes `state` (acts as confirmation).
+- Ignores: retained commands, any other payload, anything received on another topic.
+- Connects with a clean session, so commands sent while it was offline are dropped, never replayed.
+- On connect: subscribe to `set`, publish `state`, then publish `online`.
+- Last will: `offline` on `availability`, retained. Keepalive 15 s, so a dead board is reported in ~25 s.
+- The physical button works with no Wi-Fi and no broker.
+
+## Server behaviour
+- Never publishes `set` with retain.
+- Shows `state` as current only while `availability` is `online` **and** its own broker link is up.
+  Anything else is "offline / unknown".
+- Refuses commands while offline.
+- "Confirmed" means `state` came back from the board with the requested value (timeout 3 s).
+
+## Broker
+Mosquitto, no anonymous access, persistence **off**: after a broker restart there is no stale
+retained `online`; the board republishes when it reconnects.
+
+| User | Password secret | Can |
+|---|---|---|
+| `fan` | `MQTT_PASSWORD_FAN` | read `home/fan/speed/set`; write `state`, `availability` |
+| `server` | `MQTT_PASSWORD_SERVER` | write `home/fan/speed/set`; read `state`, `availability` |

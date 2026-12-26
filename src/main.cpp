@@ -1,0 +1,147 @@
+// googly-fan: two relays, one button, MQTT. Behaviour: docs/mqtt-contract.md.
+// No credentials here: Wi-Fi, broker and OTA password come from the config portal.
+#include <Arduino.h>
+#include <ArduinoOTA.h>
+#include <AsyncMqttClient.h>
+#include <ESP8266WiFi.h>
+
+#include "fan.h"
+#include "portal.h"
+#include "settings.h"
+
+namespace {
+
+constexpr uint8_t SPEED_1_RELAY = D1;
+constexpr uint8_t SPEED_2_RELAY = D2;
+constexpr uint8_t BUTTON = D3;  // FLASH button on the board
+
+constexpr char kDeviceId[] = "fan";
+constexpr char kTopicSet[] = "home/fan/speed/set";
+constexpr char kTopicState[] = "home/fan/speed/state";
+constexpr char kTopicAvailability[] = "home/fan/availability";
+constexpr uint32_t kMqttRetryMs = 5000;
+
+Settings settings;
+fan::Controller controller;
+fan::Button button;
+AsyncMqttClient mqtt;
+
+// Written by the MQTT callbacks, consumed by loop().
+int pendingSpeed = -1;
+bool justConnected = false;
+
+bool announceOnline = false;
+bool stateDirty = false;
+bool otaStarted = false;
+uint32_t lastMqttAttemptMs = 0;
+
+// Relay module is active LOW. Releases before engaging, so both are never on.
+void writeRelays(int speed) {
+  if (speed != 1) digitalWrite(SPEED_1_RELAY, HIGH);
+  if (speed != 2) digitalWrite(SPEED_2_RELAY, HIGH);
+  if (speed == 1) digitalWrite(SPEED_1_RELAY, LOW);
+  if (speed == 2) digitalWrite(SPEED_2_RELAY, LOW);
+}
+
+void onMessage(char* topic, char* payload, AsyncMqttClientMessageProperties properties, size_t len,
+               size_t index, size_t total) {
+  if (properties.retain || index != 0 || len != total || strcmp(topic, kTopicSet) != 0) return;
+  const int speed = fan::parseSpeed(payload, len);
+  if (speed >= 0) pendingSpeed = speed;
+}
+
+void setupMqtt() {
+  mqtt.setServer(settings.host, settings.port);
+  mqtt.setClientId(kDeviceId);
+  mqtt.setCredentials(settings.user, settings.pass);
+  mqtt.setKeepAlive(15);
+  mqtt.setCleanSession(true);
+  mqtt.setWill(kTopicAvailability, 1, true, "offline");
+  mqtt.onConnect([](bool) { justConnected = true; });
+  mqtt.onMessage(onMessage);
+}
+
+void mqttLoop(uint32_t now) {
+  if (!mqtt.connected()) {
+    if (WiFi.status() == WL_CONNECTED && settings.host[0] != '\0' &&
+        now - lastMqttAttemptMs >= kMqttRetryMs) {
+      lastMqttAttemptMs = now;
+      mqtt.connect();  // asynchronous: never blocks the button
+    }
+    return;
+  }
+  if (justConnected) {
+    justConnected = false;
+    mqtt.subscribe(kTopicSet, 1);
+    stateDirty = announceOnline = true;
+  }
+  // State goes out before "online", so nobody sees a stale state as current.
+  if (stateDirty) {
+    const char payload[] = {static_cast<char>('0' + controller.engaged()), '\0'};
+    stateDirty = mqtt.publish(kTopicState, 1, true, payload) == 0;
+  }
+  if (announceOnline && !stateDirty) {
+    announceOnline = mqtt.publish(kTopicAvailability, 1, true, "online") == 0;
+  }
+}
+
+void otaLoop() {
+  if (strlen(settings.otaPass) < kMinOtaPassword) return;  // no password, no OTA
+  if (!otaStarted) {
+    if (WiFi.status() != WL_CONNECTED) return;
+    ArduinoOTA.setHostname(kDeviceId);
+    ArduinoOTA.setPassword(settings.otaPass);
+    ArduinoOTA.onStart([]() { writeRelays(0); });  // the upload blocks loop()
+    ArduinoOTA.begin();
+    otaStarted = true;
+  }
+  ArduinoOTA.handle();
+}
+
+}  // namespace
+
+void setup() {
+  // Relays off before anything else; speed is never restored.
+  digitalWrite(SPEED_1_RELAY, HIGH);
+  digitalWrite(SPEED_2_RELAY, HIGH);
+  pinMode(SPEED_1_RELAY, OUTPUT);
+  pinMode(SPEED_2_RELAY, OUTPUT);
+  pinMode(BUTTON, INPUT_PULLUP);
+  Serial.begin(115200);
+
+  loadSettings(settings);
+  WiFi.mode(WIFI_STA);
+  WiFi.hostname(kDeviceId);
+  WiFi.setAutoReconnect(true);
+  WiFi.begin();  // stored credentials; does not wait
+  setupMqtt();
+
+  if (settings.host[0] == '\0') openPortal(settings);  // first boot
+}
+
+void loop() {
+  const uint32_t now = millis();
+
+  const fan::Press press = button.update(digitalRead(BUTTON) == LOW, now);
+  if (press == fan::Press::kShort) controller.next(now);
+  if (pendingSpeed >= 0) {
+    controller.request(pendingSpeed, now);
+    pendingSpeed = -1;
+  }
+  if (controller.update(now)) {
+    stateDirty = true;
+    Serial.printf("speed: %d\n", controller.engaged());
+  }
+  writeRelays(controller.engaged());
+
+  if (press == fan::Press::kHold && !portalActive()) {
+    mqtt.disconnect(true);
+    openPortal(settings);
+  }
+  if (portalActive()) {
+    portalLoop();
+  } else {
+    mqttLoop(now);
+    otaLoop();
+  }
+}
