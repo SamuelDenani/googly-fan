@@ -1,0 +1,10 @@
+# docs/mqtt-contract.md
+user fan
+topic read home/fan/speed/set
+topic write home/fan/speed/state
+topic write home/fan/availability
+
+user server
+topic write home/fan/speed/set
+topic read home/fan/speed/state
+topic read home/fan/availability

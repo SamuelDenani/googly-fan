@@ -1,0 +1,140 @@
+/* A mint enamel desk fan. The colour of the whole screen is the state the board confirmed. */
+:root {
+  --ink: #0f2019;
+  --muted: #2f433b;
+  --paper: #f7fbf9;
+  --enamel: #2f8a6d;
+  --ground: #e2e3e1;
+  font-family: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink);
+}
+body[data-view="0"] { --ground: #d9e8e2; }
+body[data-view="1"] { --ground: #bfead7; }
+body[data-view="2"] { --ground: #98e2c3; }
+body[data-view="offline"],
+body[data-view="disconnected"],
+body[data-view="connecting"],
+body[data-view="unknown"] { --enamel: #9ea4a1; }
+
+* { box-sizing: border-box; margin: 0; }
+
+html { background: var(--ground); }
+
+body {
+  background: var(--ground);
+  transition: background-color .5s ease;
+  min-height: 100dvh;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.remote {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto auto;
+  height: 100dvh;
+  min-height: 34rem;
+  max-width: 30rem;
+  margin: 0 auto;
+  padding:
+    max(1rem, env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-right))
+    max(1.25rem, env(safe-area-inset-bottom)) max(1.25rem, env(safe-area-inset-left));
+}
+
+.bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.brand { display: flex; align-items: center; gap: .5rem; font-size: 1.125rem; font-weight: 800; letter-spacing: -.01em; }
+.link { display: flex; align-items: center; gap: .5rem; font-size: .9375rem; font-weight: 600; color: var(--muted); }
+.link::before { content: ""; width: .625rem; height: .625rem; border-radius: 50%; border: 2px solid currentColor; }
+:is(body[data-view="0"], body[data-view="1"], body[data-view="2"]) .link::before { background: currentColor; }
+
+.stage { min-height: 0; display: flex; justify-content: center; padding: .75rem 0; }
+.fan { width: 100%; height: 100%; overflow: visible; }
+.fan .guard { fill: var(--paper); stroke: var(--ink); stroke-width: 10; }
+.fan .grill { fill: none; stroke: #cfe0d9; stroke-width: 5; }
+.fan .blades { fill: var(--enamel); transform-origin: 180px 166px; transform-box: view-box; }
+.fan .hub, .fan .stand { fill: var(--ink); }
+.fan .white { fill: #fff; stroke: var(--ink); stroke-width: 9; }
+.fan .pupil { fill: var(--ink); transform-box: view-box; }
+.fan .eye-left .pupil { transform-origin: 128px 132px; }
+.fan .eye-right .pupil { transform-origin: 232px 132px; }
+.fan .lid, .fan .wind { fill: none; stroke: var(--ink); stroke-width: 9; stroke-linecap: round; }
+.fan .lid, .fan .wind { visibility: hidden; }
+
+body[data-view="1"] .wind-1,
+body[data-view="2"] .wind { visibility: visible; }
+:is(body[data-view="offline"], body[data-view="disconnected"], body[data-view="connecting"], body[data-view="unknown"]) .pupil { visibility: hidden; }
+:is(body[data-view="offline"], body[data-view="disconnected"], body[data-view="connecting"], body[data-view="unknown"]) .lid { visibility: visible; }
+
+/* Googly eyes: at rest the pupils fall, slow air rocks them, fast air sends them round. */
+body[data-view="1"] .pupil { animation: rock 1.3s ease-in-out infinite alternate; }
+body[data-view="1"] .eye-right .pupil { animation-delay: -1.1s; }
+body[data-view="2"] .pupil { animation: orbit .8s linear infinite; }
+body[data-view="2"] .eye-right .pupil { animation-duration: .65s; animation-direction: reverse; }
+@keyframes rock { from { transform: rotate(-48deg); } to { transform: rotate(48deg); } }
+@keyframes orbit { to { transform: rotate(360deg); } }
+
+.readout { text-align: center; }
+h1 { font-size: clamp(2rem, 11vw, 3.25rem); font-weight: 900; line-height: 1.05; letter-spacing: -.03em; }
+.readout p { margin: .375rem auto 0; max-width: 22rem; min-height: 2.8em; font-size: 1rem; line-height: 1.4; color: var(--muted); font-weight: 500; }
+
+.alert { margin: .25rem 0 .75rem; padding: .75rem 1rem; border-radius: 1rem; background: #fff; color: #8f1414; font-size: .9375rem; font-weight: 700; line-height: 1.35; }
+.alert:empty { padding: 0; margin: 0 0 1rem; }
+
+.dial { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .625rem; }
+button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .25rem;
+  min-height: 7.25rem;
+  padding: .75rem .25rem .5rem;
+  border: 3px solid transparent;
+  border-radius: 1.75rem;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform .12s ease, background-color .2s ease, color .2s ease, border-color .2s ease;
+}
+button .caption { order: 2; font-size: .9375rem; font-weight: 700; }
+button .glyph { order: 1; font-size: 2.75rem; font-weight: 900; line-height: 1; height: 2.75rem; }
+button svg.glyph { width: 2.75rem; fill: none; stroke: currentColor; stroke-width: 5.5; stroke-linecap: round; }
+button .asking { order: 3; font-size: .8125rem; font-weight: 700; visibility: hidden; }
+@media (hover: hover) { button:hover:enabled { border-color: var(--ink); } }
+button:active:enabled { transform: scale(.96); }
+button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+
+/* Confirmed by the board. */
+button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+/* Asked for, not confirmed yet. */
+button[aria-busy="true"] { border: 3px dashed var(--ink); animation: breathe .9s ease-in-out infinite alternate; }
+button[aria-busy="true"] .asking { visibility: visible; }
+@keyframes breathe { to { transform: scale(.95); } }
+
+button:disabled { background: transparent; border-color: #8a908d; color: #4c5350; cursor: default; }
+
+@media (orientation: landscape) and (max-height: 34rem) {
+  .remote {
+    max-width: 52rem;
+    min-height: 20rem;
+    column-gap: 1.5rem;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    grid-template-rows: auto 1fr auto auto;
+    grid-template-areas: "bar bar" "stage readout" "stage alert" "stage dial";
+  }
+  .bar { grid-area: bar; }
+  .stage { grid-area: stage; }
+  .readout { grid-area: readout; align-self: center; }
+  .alert { grid-area: alert; }
+  .dial { grid-area: dial; }
+  button { min-height: 6rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before { animation: none !important; transition: none !important; }
+  /* Still googly, just not moving. */
+  body[data-view="1"] .eye-left .pupil { transform: rotate(60deg); }
+  body[data-view="1"] .eye-right .pupil { transform: rotate(-60deg); }
+  body[data-view="2"] .eye-left .pupil { transform: rotate(-130deg); }
+  body[data-view="2"] .eye-right .pupil { transform: rotate(100deg); }
+}

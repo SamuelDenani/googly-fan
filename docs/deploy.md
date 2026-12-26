@@ -1,0 +1,166 @@
+# Colocar no ar
+
+Faça a parte A (infra) antes da B (placa). Para reabrir este arquivo:
+
+```sh
+nvim ~/Code/googly-fan/docs/deploy.md
+```
+
+## Antes de tudo: rede elétrica
+
+Tire o ventilador da tomada antes de mexer. Passe pela lista "Segurança na rede elétrica":
+
+```sh
+nvim ~/Code/googly-fan/.claude/skills/novo-dispositivo-esp-homelab/SKILL.md
+```
+
+USB na placa só com a rede elétrica desconectada.
+
+## A. Infra
+
+### 1. Segredos (Bitwarden Secrets Manager, no site)
+
+1. Crie o projeto `googly-fan`. O plano grátis tem limite de 3 projetos: se não couber, use um que já exista.
+2. Crie os segredos `MQTT_PASSWORD_SERVER` e `MQTT_PASSWORD_FAN`, gerados no próprio Bitwarden, só letras e números, até 64.
+3. Crie uma conta de máquina com **leitura** nesse projeto e gere o token.
+4. Guarde também no gerenciador uma **senha OTA** (8 a 32 caracteres). Você vai digitá-la no portal da placa.
+
+### 2. Subir
+
+```sh
+cd ~/Code/googly-fan/deploy
+```
+
+```sh
+./up.sh
+```
+
+Ele pede o token uma vez e guarda no Chaveiro (no Linux, pede sempre). Se usou um projeto que já existia:
+`env BWS_PROJECT_ID=<id> ./up.sh`.
+
+```sh
+docker compose ps
+```
+
+Portas: web 8790, MQTT 1883. Não redirecione nenhuma no roteador.
+
+- **Outra máquina:** o repositório só existe neste Mac (sem remoto). Publicar no GitHub é decisão sua.
+- **WSL:** com rede NAT, a placa provavelmente não alcança a porta 1883. Precisa de rede `mirrored`
+  ou `portproxy` no Windows. Não testei.
+- **Mac:** ele precisa ficar acordado, e o firewall precisa deixar o Docker receber conexões.
+
+### 3. HTTPS no celular (só tailnet)
+
+No Mac, as portas 443, 4747 e 8443 já estão em uso no `tailscale serve`:
+
+```sh
+tailscale serve --bg --https=8790 http://127.0.0.1:8790
+```
+
+Abra `https://samuels-macbook-air.taile42608.ts.net:8790` no celular e use "Adicionar à tela inicial".
+Nunca use `funnel`.
+
+### 4. Testar sem a placa (opcional)
+
+```sh
+cd ~/Code/googly-fan/server
+```
+
+```sh
+npm ci
+```
+
+```fish
+read -sx BWS_ACCESS_TOKEN
+```
+
+```sh
+bws run -- 'npm run sim'
+```
+
+A tela deve mostrar "Ao vivo". Enter aperta o botão; Ctrl+C desliga a placa simulada.
+**Pare a simulada antes de ligar a placa real**: as duas usam o mesmo id.
+
+## B. Placa
+
+### 1. Primeira gravação, por USB (ventilador fora da tomada)
+
+```sh
+cd ~/Code/googly-fan
+```
+
+```sh
+pio run -t upload
+```
+
+```sh
+pio device monitor
+```
+
+Sem configuração, deve aparecer `portal: open`.
+
+### 2. Portal
+
+1. Pegue o IP do homelab (no Mac, comando abaixo) e reserve esse IP no roteador.
+
+   ```sh
+   ipconfig getifaddr en0
+   ```
+
+2. No celular, conecte na rede Wi-Fi `googly-fan`. Se a página não abrir sozinha: `http://192.168.4.1`.
+3. Toque em "Configure WiFi" e preencha: sua rede (2,4 GHz) e a senha dela; servidor = o IP acima;
+   porta `1883`; usuário `fan`; senha MQTT = `MQTT_PASSWORD_FAN`; a senha OTA.
+4. Salve. A placa reinicia e a tela deve mostrar "Ao vivo".
+
+Errou algo? Segure o botão 5 s. Daí em diante a rede `googly-fan` pede a senha OTA.
+O portal fecha sozinho em 5 minutos.
+
+### 3. Conferir antes de ligar na rede
+
+Ainda por USB, com a rede elétrica desconectada:
+
+- [ ] Toque curto: 1, 2, desligado, com os cliques dos relés. Nunca os dois LEDs acesos.
+- [ ] Pela tela do celular: 1, 2 e desligado.
+- [ ] Desligue o roteador ou pare o servidor: o botão continua funcionando.
+- [ ] Tire e ponha a energia: volta desligado.
+- [ ] Segure 5 s: o portal abre.
+
+### 4. Botão acessível
+
+Com a placa fechada dentro do ventilador, o FLASH fica inalcançável. Se quiser o botão do lado de fora,
+ligue um botão de pressão entre `D3` e `GND`, com os fios longe da parte de rede. Não o segure ao
+ligar a energia: a placa entra em modo de gravação.
+
+### 5. Atualizar depois, por Wi-Fi
+
+```sh
+cd ~/Code/googly-fan
+```
+
+```fish
+read -sx OTA_PASSWORD
+```
+
+```sh
+pio run -e nodemcuv2_ota -t upload
+```
+
+Se `fan.local` não resolver, acrescente `--upload-port <IP da placa>`.
+
+## C. MCP
+
+No mesmo Mac do servidor:
+
+```sh
+claude mcp add --transport http googly-fan http://localhost:8790/mcp
+```
+
+## Se algo falhar
+
+```sh
+docker compose -f ~/Code/googly-fan/deploy/compose.yaml logs --tail 50
+```
+
+- Tela "Placa offline": confira no monitor serial se a placa conectou; IP e senha no portal.
+- Erro 421 no navegador: abra por IP, `.local` ou `.ts.net`, ou suba com `env ALLOWED_HOSTS=<nome> ./up.sh`.
+- Parar tudo: `docker compose -f ~/Code/googly-fan/deploy/compose.yaml down`.

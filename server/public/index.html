@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>googly fan</title>
+  <meta name="description" content="Controle do ventilador de casa">
+  <meta name="theme-color" content="#e2e3e1">
+  <meta name="color-scheme" content="light">
+  <meta name="apple-mobile-web-app-title" content="googly fan">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body data-view="connecting">
+  <main class="remote">
+    <header class="bar">
+      <span class="brand"><img src="/icon.svg" alt="" width="32" height="32">googly fan</span>
+      <span class="link" id="link">Conectando…</span>
+    </header>
+
+    <div class="stage">
+      <svg class="fan" viewBox="0 0 360 400" aria-hidden="true" focusable="false">
+        <g class="wind wind-1">
+          <path d="M26 122C14 146 14 182 26 206"/>
+          <path d="M334 122c12 24 12 60 0 84"/>
+        </g>
+        <g class="wind wind-2">
+          <path d="M6 104c-12 34-12 86 0 120"/>
+          <path d="M354 104c12 34 12 86 0 120"/>
+        </g>
+        <path class="stand" d="M166 300h28l8 62h-44zM104 392c4-24 32-34 76-34s72 10 76 34z"/>
+        <circle class="guard" cx="180" cy="166" r="140"/>
+        <circle class="grill" cx="180" cy="166" r="112"/>
+        <circle class="grill" cx="180" cy="166" r="80"/>
+        <g class="blades">
+          <path id="blade" d="M180 166C142 140 132 84 160 54c30-26 74-6 66 38-5 30-28 52-46 74z"/>
+          <use href="#blade" transform="rotate(120 180 166)"/>
+          <use href="#blade" transform="rotate(240 180 166)"/>
+        </g>
+        <circle class="hub" cx="180" cy="166" r="24"/>
+        <g class="eye eye-left">
+          <circle class="white" cx="128" cy="132" r="50"/>
+          <circle class="pupil" cx="128" cy="152" r="24"/>
+          <path class="lid" d="M98 138q30 28 60 0"/>
+        </g>
+        <g class="eye eye-right">
+          <circle class="white" cx="232" cy="132" r="50"/>
+          <circle class="pupil" cx="232" cy="152" r="24"/>
+          <path class="lid" d="M202 138q30 28 60 0"/>
+        </g>
+      </svg>
+    </div>
+
+    <div class="readout" role="status" aria-atomic="true">
+      <h1 id="title">Conectando…</h1>
+      <p id="detail">Procurando o servidor.</p>
+    </div>
+
+    <p class="alert" id="alert" role="alert"></p>
+
+    <div class="dial" role="group" aria-label="Velocidade do ventilador">
+      <button type="button" data-speed="0" disabled>
+        <span class="caption">Desligado</span>
+        <svg class="glyph" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 6v18M14 12a18 18 0 1 0 20 0"/></svg>
+        <span class="asking" aria-hidden="true">pedindo</span>
+      </button>
+      <button type="button" data-speed="1" disabled>
+        <span class="caption">Velocidade</span>
+        <span class="glyph">1</span>
+        <span class="asking" aria-hidden="true">pedindo</span>
+      </button>
+      <button type="button" data-speed="2" disabled>
+        <span class="caption">Velocidade</span>
+        <span class="glyph">2</span>
+        <span class="asking" aria-hidden="true">pedindo</span>
+      </button>
+    </div>
+  </main>
+</body>
+</html>

@@ -1,0 +1,181 @@
+// The whole flow against the real compose stack: UI and MCP -> broker -> simulated board -> state.
+// Uses its own compose project, free loopback ports and throwaway passwords; removes all of it.
+import assert from 'node:assert/strict';
+import { execFile, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import { request } from 'node:http';
+import { createServer, type AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import mqtt from 'mqtt';
+import WebSocket from 'ws';
+import { SimBoard } from '../sim/board.ts';
+import { TOPIC } from '../src/contract.ts';
+
+const run = promisify(execFile);
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const step = (name: string) => console.log(`e2e: ${name}`);
+
+async function freePort(): Promise<number> {
+  const server = createServer().listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address() as AddressInfo;
+  server.close();
+  return port;
+}
+
+const webPort = await freePort();
+const mqttPort = await freePort();
+const passwords = { server: randomBytes(16).toString('hex'), fan: randomBytes(16).toString('hex') };
+const env = {
+  ...process.env,
+  MQTT_PASSWORD_SERVER: passwords.server,
+  MQTT_PASSWORD_FAN: passwords.fan,
+  WEB_PORT: String(webPort),
+  MQTT_PORT: String(mqttPort),
+  WEB_BIND: '127.0.0.1',
+  MQTT_BIND: '127.0.0.1',
+  ALLOWED_HOSTS: '',
+};
+const project = `googly-fan-e2e-${process.pid}`;
+const composeArgs = ['compose', '-p', project, '-f', join(import.meta.dirname, '../../deploy/compose.yaml')];
+const downArgs = [...composeArgs, 'down', '-v', '--remove-orphans', '--rmi', 'local'];
+const compose = (...args: string[]) => run('docker', [...composeArgs, ...args], { env, maxBuffer: 1 << 24 });
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, () => {
+    spawnSync('docker', downArgs, { env, stdio: 'inherit' });
+    process.exit(1);
+  });
+}
+
+const web = `127.0.0.1:${webPort}`;
+const broker = `mqtt://127.0.0.1:${mqttPort}`;
+
+type Message = Record<string, unknown>;
+const inbox: Message[] = [];
+async function next(match: (m: Message) => boolean, ms = 20_000): Promise<Message> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const index = inbox.findIndex(match);
+    if (index >= 0) return inbox.splice(0, index + 1).at(-1)!;
+    await sleep(20);
+  }
+  throw new Error(`no matching message; got ${JSON.stringify(inbox.slice(-5))}`);
+}
+const state = (fields: Message) => (m: Message) =>
+  m.type === 'state' && Object.entries(fields).every(([key, value]) => m[key] === value);
+
+const connect = (username?: string, password?: string) =>
+  mqtt.connectAsync(broker, { username, password, reconnectPeriod: 0 }, false);
+
+let sim: SimBoard | undefined;
+let ws: WebSocket | undefined;
+const mcp = new Client({ name: 'e2e', version: '1' });
+
+try {
+  step(`compose up (${project}, web ${webPort}, mqtt ${mqttPort})`);
+  await compose('up', '-d', '--build', '--wait');
+
+  sim = new SimBoard({ url: broker, username: 'fan', password: passwords.fan });
+  ws = new WebSocket(`ws://${web}/ws`, { headers: { origin: `http://${web}` } });
+  ws.on('message', (data) => inbox.push(JSON.parse(data.toString())));
+  await once(ws, 'open');
+  await next(state({ online: true, speed: 0 }));
+
+  step('UI path: WebSocket -> broker -> board -> state');
+  ws.send(JSON.stringify({ type: 'set', speed: 2 }));
+  await next(state({ pending: 2, speed: 0 }));
+  await next(state({ pending: null, speed: 2 }));
+  await next((m) => m.type === 'result' && m.ok === true);
+  assert.equal(sim.speed, 2);
+
+  step('MCP path: tool -> broker -> board -> state');
+  await mcp.connect(new StreamableHTTPClientTransport(new URL(`http://${web}/mcp`)));
+  const set = await mcp.callTool({ name: 'set_fan_speed', arguments: { speed: 1 } });
+  assert.deepEqual(set.structuredContent, { online: true, speed: 1, pending: null });
+  assert.equal(sim.speed, 1);
+  const got = await mcp.callTool({ name: 'get_fan_state', arguments: {} });
+  assert.deepEqual(got.structuredContent, set.structuredContent);
+  await next(state({ speed: 1, pending: null }));
+
+  step('physical button reaches the page');
+  sim.press();
+  await next(state({ speed: 2 }));
+
+  step('Host and Origin are refused from outside');
+  const status = await new Promise<number>((resolve, reject) => {
+    request(`http://${web}/`, { headers: { host: 'evil.example' } }, (res) => {
+      res.resume();
+      resolve(res.statusCode!);
+    }).on('error', reject).end();
+  });
+  assert.equal(status, 421);
+  const foreign = new WebSocket(`ws://${web}/ws`, { headers: { origin: 'http://evil.example' } });
+  const [refusal] = await once(foreign, 'error');
+  assert.match(String(refusal), /403/);
+
+  step('broker: no anonymous, no wrong password, ACL per contract');
+  await assert.rejects(connect(), /Not authorized/i);
+  await assert.rejects(connect('server', 'wrong'), /Not authorized/i);
+  await assert.rejects(connect('fan', passwords.server), /Not authorized/i);
+  const asFan = await connect('fan', passwords.fan);
+  const asServer = await connect('server', passwords.server);
+  const seen = { fan: [] as string[], server: [] as string[] };
+  asFan.on('message', (topic, payload) => seen.fan.push(`${topic}=${payload}`));
+  asServer.on('message', (topic, payload) => seen.server.push(`${topic}=${payload}`));
+  await asFan.subscribeAsync('#', { qos: 1 });
+  await asServer.subscribeAsync('#', { qos: 1 });
+  await sleep(300);
+  seen.fan.length = seen.server.length = 0;
+  await asFan.publishAsync(TOPIC.set, '0', { qos: 1 });
+  await asServer.publishAsync(TOPIC.state, '0', { qos: 1 });
+  await asServer.publishAsync(TOPIC.availability, 'offline', { qos: 1 });
+  await asServer.publishAsync('home/other', 'x', { qos: 1 });
+  await sleep(1000);
+  assert.deepEqual(seen, { fan: [], server: [] }, 'a denied publish was delivered');
+  assert.equal(sim.speed, 2, 'the fan user must not be able to command the fan');
+  // Positive control: the same observers do receive what is allowed.
+  await asServer.publishAsync(TOPIC.set, '0', { qos: 1 });
+  await sleep(1200);
+  assert.deepEqual(seen.fan, [`${TOPIC.set}=0`]);
+  assert.deepEqual(seen.server, [`${TOPIC.state}=0`]);
+  await asFan.endAsync();
+  await asServer.endAsync();
+
+  step('password file lives in tmpfs');
+  const mounts = await compose('exec', '-T', 'mosquitto', 'sh', '-c', 'grep " /run/mosquitto " /proc/mounts');
+  assert.match(mounts.stdout, /^tmpfs /);
+
+  step('broker restart: nothing stale is shown, then everything comes back');
+  inbox.length = 0;
+  await compose('restart', 'mosquitto');
+  await next(state({ brokerUp: false, online: false, speed: null }));
+  await next(state({ brokerUp: true, online: true, speed: 0 }), 40_000);
+
+  step('board loses power: last will, commands refused');
+  await sim.stop();
+  sim = undefined;
+  await next(state({ online: false, speed: null }));
+  const offline = await mcp.callTool({ name: 'set_fan_speed', arguments: { speed: 1 } });
+  assert.equal(offline.isError, true);
+  ws.send(JSON.stringify({ type: 'set', speed: 1 }));
+  await next((m) => m.type === 'result' && m.ok === false && m.reason === 'offline');
+
+  console.log('e2e: PASS');
+} catch (error) {
+  console.error(error);
+  console.error((await compose('logs', '--tail', '50').catch(() => ({ stdout: '' }))).stdout);
+  process.exitCode = 1;
+} finally {
+  step('tearing down');
+  ws?.terminate();
+  await mcp.close().catch(() => {});
+  await sim?.stop();
+  await run('docker', downArgs, { env }).catch((error) => {
+    console.error('teardown failed:', error.message);
+    process.exitCode = 1;
+  });
+}

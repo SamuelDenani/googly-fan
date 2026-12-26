@@ -1,0 +1,120 @@
+# Server, web app and MCP
+
+One Node 24 service (`server/`) plus Mosquitto (`deploy/`). The MQTT side is defined in
+[mqtt-contract.md](mqtt-contract.md).
+
+```
+phone (PWA) --ws /ws--+
+                      +--> Fan (src/core.ts) --mqtt--> Mosquitto <--mqtt-- board (or sim)
+MCP client --/mcp-----+
+```
+
+| Path | What |
+|---|---|
+| `server/src/core.ts` | fan state and commands, the only thing that talks MQTT |
+| `server/src/app.ts` | static PWA, `/ws`, `/mcp`, `/healthz` |
+| `server/src/mcp.ts` | tools `get_fan_state` and `set_fan_speed` |
+| `server/src/guard.ts` | Host and Origin checks |
+| `server/public/` | the web app (plain HTML, CSS, JS) |
+| `server/sim/` | simulated board |
+| `deploy/` | Compose stack and `up.sh` |
+
+## Run locally
+
+```sh
+cd server
+npm ci
+npm run typecheck
+npm test        # no Docker needed (in-process broker)
+npm run e2e     # real compose stack under its own project name, removed afterwards
+```
+
+With the real broker and a simulated board, in two terminals. `up.sh` needs the secrets in
+Bitwarden; the sim needs the board password in its environment:
+
+```sh
+deploy/up.sh
+cd server && bws run -- 'npm run sim'
+```
+
+In the sim, Enter presses the button and Ctrl+C cuts the power. Sim variables: `MQTT_URL`,
+`MQTT_USERNAME` (`fan`), `MQTT_PASSWORD` or `MQTT_PASSWORD_FAN`, `DEAD_TIME_MS` (500).
+Do not run the sim while the real board is on the same broker: both use client id `fan` and
+would keep disconnecting each other.
+
+## Configuration
+
+| Variable | Default | Where |
+|---|---|---|
+| `MQTT_PASSWORD_SERVER`, `MQTT_PASSWORD_FAN` | none (required) | Bitwarden Secrets Manager |
+| `ALLOWED_HOSTS` | empty | extra host names, comma separated |
+| `WEB_PORT`, `MQTT_PORT` | 8790, 1883 | host ports (compose) |
+| `WEB_BIND`, `MQTT_BIND` | 0.0.0.0 | host addresses (compose) |
+| `MQTT_URL`, `MQTT_USERNAME`, `MQTT_PASSWORD`, `PORT`, `BIND` | see `src/main.ts` | service, outside compose |
+
+## HTTPS and installing the PWA
+
+The app works over plain HTTP on the LAN. Installing it needs HTTPS, which comes from
+Tailscale (run on the machine that hosts the stack; `serve` is tailnet only, `funnel` would
+be public and must not be used):
+
+```sh
+tailscale serve --bg 8790
+```
+
+Then open `https://<machine>.<tailnet>.ts.net` on the phone and add it to the home screen.
+
+## MCP
+
+Streamable HTTP, stateless, at `/mcp`. Example:
+
+```sh
+claude mcp add --transport http googly-fan http://<machine>:8790/mcp
+```
+
+`<machine>` must pass the host check below (an IP, `*.local`, `*.ts.net` or `ALLOWED_HOSTS`).
+
+## Security
+
+There is no app login: anyone on the LAN or tailnet can switch the fan. Never forward the
+ports on the router. What is enforced:
+
+- `Host` must be an IP literal, `localhost`, `*.local`, `*.ts.net` or in `ALLOWED_HOSTS`
+  (DNS rebinding), else 421.
+- On `/ws` and `/mcp`, an `Origin` header must match `Host` (a web page elsewhere cannot drive
+  the fan). Clients that send no `Origin` are not browsers and are accepted.
+- The page cannot be framed (no tap hijacking) and loads nothing from other origins.
+- Speeds, payloads and body sizes are validated.
+- Mosquitto: no anonymous access, one user per side, ACL per the contract.
+
+MQTT is unencrypted on the LAN, so someone sniffing the Wi-Fi could read the password.
+Passwords are container environment variables, which Docker keeps in its own root-only state;
+nothing in this repo writes them to a file (the Mosquitto password file is in tmpfs).
+
+## Decisions
+
+- **No build step.** Node 24 runs `.ts` directly; `tsc --noEmit` only checks.
+- **Runtime dependencies:** `mqtt`, `ws`, the MCP SDK and `zod`. Static files and HTTP are
+  `node:http`; a framework would add nothing for five routes.
+- **One `Fan` object** for both front ends, so "confirmed" and "offline" mean the same thing
+  in the app and in MCP.
+- **Confirmation** is a non-retained `state` with the requested value. Retained copies are
+  history and do not count.
+- **Newest command wins.** The board restarts its wait with the new target, so the older
+  request fails at once as `superseded` instead of timing out.
+- **Abandoned commands are removed from mqtt.js's store.** By default it replays
+  unacknowledged QoS 1 publishes after reconnecting, which could switch the fan on minutes
+  later.
+- **Offline hides the speed** (`speed: null`), so no client can present an old value as current.
+- **WebSocket heartbeat** every 10 s as a message, because a page cannot see protocol pings.
+  The page reconnects after 25 s of silence and when a phone wakes up.
+- **MCP stateless**, a server per request: nothing to keep between two small tools.
+- **Service worker is network first.** It exists to open the shell and say "Sem conexão", not
+  to serve old code.
+- **Interface.** It is a one-screen remote, not a dashboard. The face is a mint enamel desk
+  fan with googly eyes: the fan and the background show the confirmed state (eyes resting,
+  rocking, spinning, or closed when unknown), and the dark button marks it. A request is a
+  dashed button plus a sentence, never a change to the fan. System rounded font, so nothing
+  is downloaded. Reduced motion keeps every state readable without movement.
+- **Separate compose tmpfs** for the Mosquitto image's data and log volumes, so no volume
+  survives a restart and no stale retained `online` can exist.

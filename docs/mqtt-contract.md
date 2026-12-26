@@ -16,7 +16,8 @@ Payloads are plain ASCII, exactly one of the listed values: no spaces, no newlin
 - Boots with both relays off (speed `0`), also after a power cut. Speed is never persisted.
 - A change turns both relays off, waits 500 ms, then engages at most one. `state` is published after
   that, so it reports what the relays were told to do, not a measurement of the motor.
-- A new command (or button press) during the wait replaces the target and restarts the wait.
+- A command for a different speed during the wait replaces the target and restarts the wait;
+  repeating the pending one changes nothing. A button press advances from the pending target.
 - A command equal to the current speed republishes `state` (acts as confirmation).
 - Ignores: retained commands, any other payload, anything received on another topic.
 - Connects with a clean session, so commands sent while it was offline are dropped, never replayed.
