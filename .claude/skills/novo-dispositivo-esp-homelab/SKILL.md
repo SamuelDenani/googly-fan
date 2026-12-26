@@ -39,6 +39,9 @@ Não grave a placa, não abra a serial e não suba nada no homelab sem o usuári
 - Lógica sem hardware em `lib/`, com `[env:native]` e Unity. `main.cpp` só liga pinos e rede.
 - Nada bloqueia o `loop`: `AsyncMqttClient`, `WiFi.begin()` sem esperar, portal não bloqueante.
 - O controle físico funciona sem Wi-Fi e sem servidor.
+- Chave que trava (aqui no `D5` para o `G`, `INPUT_PULLUP`, `fan::Switch`): convive com o app só se
+  a **mudança** de posição mandar, não o nível. Posição no boot não aciona nada. Confirme com o
+  usuário o que cada posição faz.
 - Portal (`src/portal.cpp`): Wi-Fi, broker, usuário, senha e senha OTA, guardados na flash. Senha
   nunca vem preenchida (vazio mantém). `setDebugOutput(false)`. Bloqueie `/update`, `/u` e `/erase`.
 - OTA só com senha de 8+ caracteres; a mesma senha protege o AP do portal. No `onStart`, atuadores
@@ -76,12 +79,14 @@ não afirme que ela está segura.
 - [ ] Fase (não neutro) passa pelo contato do relé. Fusível na fase, perto da entrada.
 - [ ] Intertravamento **na fiação**, não só no software: estados que não podem coexistir ficam em
       cascata (NC de um alimenta o COM do outro).
+- [ ] Placa sempre ligada: carregador 5 V (1 A ou mais) inteiro, depois do fusível e antes dos
+      relés, no USB da placa. Nunca fio da rede em pino.
 - [ ] Relé com folga para carga indutiva. Fio com bitola e isolação para a rede.
 - [ ] Baixa tensão separada da rede, sem fio solto cruzando os bornes. Fonte 5 V isolada e certificada.
 - [ ] Caixa isolante fechada, sem parte viva exposta, com alívio de tração nos cabos. Longe de
       partes móveis e de calor. Carcaça metálica aterrada.
 - [ ] Módulo de relé testado: desligado de verdade com nível alto de 3,3 V, e quieto no boot (D1 e D2
       no NodeMCU não pulsam).
-- [ ] USB só com a rede desconectada. Depois de fechado, atualize por OTA.
+- [ ] USB do computador só com a rede desconectada e o carregador fora da placa. Depois de fechado, atualize por OTA.
 - [ ] Conferir com multímetro (continuidade e curto) antes de energizar. Primeira energização sem a mão no circuito.
 - [ ] Na dúvida, um eletricista.

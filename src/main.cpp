@@ -1,4 +1,4 @@
-// googly-fan: two relays, one button, MQTT. Behaviour: docs/mqtt-contract.md.
+// googly-fan: two relays, a button, a latching switch, MQTT. Behaviour: docs/mqtt-contract.md.
 // No credentials here: Wi-Fi, broker and OTA password come from the config portal.
 #include <Arduino.h>
 #include <ArduinoOTA.h>
@@ -14,6 +14,7 @@ namespace {
 constexpr uint8_t SPEED_1_RELAY = D1;
 constexpr uint8_t SPEED_2_RELAY = D2;
 constexpr uint8_t BUTTON = D3;  // FLASH button on the board
+constexpr uint8_t SWITCH = D5;  // latching switch to GND: closed = LOW
 
 constexpr char kDeviceId[] = "fan";
 constexpr char kTopicSet[] = "home/fan/speed/set";
@@ -24,6 +25,7 @@ constexpr uint32_t kMqttRetryMs = 5000;
 Settings settings;
 fan::Controller controller;
 fan::Button button;
+fan::Switch latch;
 AsyncMqttClient mqtt;
 
 // Written by the MQTT callbacks, consumed by loop().
@@ -107,6 +109,7 @@ void setup() {
   pinMode(SPEED_1_RELAY, OUTPUT);
   pinMode(SPEED_2_RELAY, OUTPUT);
   pinMode(BUTTON, INPUT_PULLUP);
+  pinMode(SWITCH, INPUT_PULLUP);
   Serial.begin(115200);
 
   loadSettings(settings);
@@ -124,6 +127,8 @@ void loop() {
 
   const fan::Press press = button.update(digitalRead(BUTTON) == LOW, now);
   if (press == fan::Press::kShort) controller.next(now);
+  const int switched = latch.update(digitalRead(SWITCH) == LOW, now);
+  if (switched >= 0) controller.request(switched, now);
   if (pendingSpeed >= 0) {
     controller.request(pendingSpeed, now);
     pendingSpeed = -1;

@@ -5,6 +5,7 @@
 using fan::Button;
 using fan::Controller;
 using fan::Press;
+using fan::Switch;
 
 void setUp() {}
 void tearDown() {}
@@ -119,6 +120,31 @@ void test_hold_fires_once_and_release_is_silent() {
   TEST_ASSERT_TRUE(Press::kNone == b.update(false, 9200));
 }
 
+void test_switch_position_at_power_up_is_ignored() {
+  Switch s;
+  TEST_ASSERT_EQUAL(-1, s.update(true, 0));
+  TEST_ASSERT_EQUAL(-1, s.update(true, 1000));
+}
+
+void test_switch_change_commands_once_after_debounce() {
+  Switch s;
+  s.update(false, 0);
+  TEST_ASSERT_EQUAL(-1, s.update(true, 100));
+  TEST_ASSERT_EQUAL(-1, s.update(true, 129));
+  TEST_ASSERT_EQUAL(1, s.update(true, 130));
+  TEST_ASSERT_EQUAL(-1, s.update(true, 5000));
+  s.update(false, 6000);
+  TEST_ASSERT_EQUAL(0, s.update(false, 6030));
+}
+
+void test_switch_bounce_is_ignored() {
+  Switch s;
+  s.update(false, 0);
+  s.update(true, 100);
+  s.update(false, 110);
+  TEST_ASSERT_EQUAL(-1, s.update(false, 500));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_parse_accepts_only_the_three_speeds);
@@ -133,5 +159,8 @@ int main() {
   RUN_TEST(test_short_press_fires_on_release);
   RUN_TEST(test_bounce_is_ignored);
   RUN_TEST(test_hold_fires_once_and_release_is_silent);
+  RUN_TEST(test_switch_position_at_power_up_is_ignored);
+  RUN_TEST(test_switch_change_commands_once_after_debounce);
+  RUN_TEST(test_switch_bounce_is_ignored);
   return UNITY_END();
 }

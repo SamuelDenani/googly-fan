@@ -14,7 +14,17 @@ Tire o ventilador da tomada antes de mexer. Passe pela lista "Segurança na rede
 nvim ~/Code/googly-fan/.claude/skills/novo-dispositivo-esp-homelab/SKILL.md
 ```
 
-USB na placa só com a rede elétrica desconectada.
+USB **do computador** na placa só com o ventilador fora da tomada e o carregador desconectado da placa.
+
+### Alimentação da placa
+
+Use um **carregador de celular 5 V, 1 A ou mais, inteiro** (sem abrir a carcaça):
+
+- ligado na rede **depois do fusível e antes dos relés**, para a placa ficar sempre energizada;
+- com a saída indo no **USB** da placa;
+- com os pinos num conector ou tomada isolados, dentro da caixa, sem nada exposto.
+
+**Nunca ligue fio da rede em pino da placa.** O `D5` só vai ao `G`, pela chave: ele não mede tensão.
 
 ## A. Infra
 
@@ -122,16 +132,29 @@ Ainda por USB, com a rede elétrica desconectada:
 - [ ] Toque curto: 1, 2, desligado, com os cliques dos relés. Nunca os dois LEDs acesos.
 - [ ] Pela tela do celular: 1, 2 e desligado.
 - [ ] Desligue o roteador ou pare o servidor: o botão continua funcionando.
-- [ ] Tire e ponha a energia: volta desligado.
+- [ ] Feche a chave: velocidade 1, e a tela acompanha. Abra: desliga.
+- [ ] Tire e ponha a energia com a chave fechada: volta desligado.
 - [ ] Segure 5 s: o portal abre.
 
-### 4. Botão acessível
+### 4. Chave liga/desliga (D5)
+
+Chave deslizante de 3 pinos: **pino do meio no `D5`, um dos lados no `G`**, o outro lado solto.
+Fios longe da parte de rede.
+
+- Fechar liga na velocidade 1. Abrir desliga.
+- Só a mudança de posição manda: depois dela, o app, o MCP e o botão continuam valendo, então a
+  chave pode ficar fechada com o ventilador desligado (ou o contrário).
+- Ao ligar a energia, começa desligado mesmo com a chave fechada: abra e feche.
+
+A chave não abre o portal; isso continua no botão do `D3`.
+
+### 5. Botão acessível (portal)
 
 Com a placa fechada dentro do ventilador, o FLASH fica inalcançável. Se quiser o botão do lado de fora,
 ligue um botão de pressão entre `D3` e `GND`, com os fios longe da parte de rede. Não o segure ao
 ligar a energia: a placa entra em modo de gravação.
 
-### 5. Atualizar depois, por Wi-Fi
+### 6. Atualizar depois, por Wi-Fi
 
 ```sh
 cd ~/Code/googly-fan

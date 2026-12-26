@@ -17,6 +17,11 @@
 - **Relay release is unconditional, engage goes through 500 ms**, including speed 0 -> 1 and the
   report of speed 0.
 
+- **Latching switch (D5 to GND, `INPUT_PULLUP`).** Asked for: closing it turns speed 1 on. Chosen
+  as defaults, not asked for: opening turns off; only a change commands; a switch already closed at
+  power-up does not start the fan, like everything else here. To change what each position does,
+  edit `fan::Switch::update`.
+
 ## Known limits
 - While the portal is connecting to the Wi-Fi just typed (up to 15 s), the button does not respond.
 - WiFiManager's own labels (Configure WiFi, Save, Exit) are in English.

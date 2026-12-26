@@ -51,4 +51,19 @@ Press Button::update(bool down, uint32_t now) {
   return Press::kNone;
 }
 
+int Switch::update(bool closed, uint32_t now) {
+  if (!started_) {
+    started_ = true;
+    raw_ = closed_ = closed;
+    return -1;
+  }
+  if (closed != raw_) {
+    raw_ = closed;
+    changedAt_ = now;
+  }
+  if (raw_ == closed_ || now - changedAt_ < kDebounceMs) return -1;
+  closed_ = raw_;
+  return closed_ ? 1 : 0;
+}
+
 }  // namespace fan

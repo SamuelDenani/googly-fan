@@ -9,4 +9,6 @@ Os passos estão em [docs/deploy.md](docs/deploy.md).
 | Escolher a máquina (Mac ou WSL) | no WSL a rede NAT pode barrar a placa; lá o repo precisa de um remoto | deploy.md A2 |
 | Revisar a fiação de rede | eu não vejo a montagem | skill, "Segurança na rede elétrica" |
 | Gravar a placa e configurar o portal | pediu para eu não gravar | deploy.md B |
-| Decidir onde fica o botão | o FLASH fica preso dentro do ventilador | deploy.md B4 |
+| Ligar a chave (D5 e G) e o carregador 5 V | montagem é sua | deploy.md B4 e "Alimentação da placa" |
+| Confirmar o comportamento da chave | escolhi: abrir desliga, só a mudança manda, boot sempre desligado | deploy.md B4 |
+| Decidir onde fica o botão | o portal só abre pelo botão do D3, que fica preso dentro do ventilador | deploy.md B5 |

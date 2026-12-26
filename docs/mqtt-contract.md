@@ -23,7 +23,10 @@ Payloads are plain ASCII, exactly one of the listed values: no spaces, no newlin
 - Connects with a clean session, so commands sent while it was offline are dropped, never replayed.
 - On connect: subscribe to `set`, publish `state`, then publish `online`.
 - Last will: `offline` on `availability`, retained. Keepalive 15 s, so a dead board is reported in ~25 s.
-- The physical button works with no Wi-Fi and no broker.
+- The physical button and switch work with no Wi-Fi and no broker.
+- Latching switch on D5: closing it requests `1`, opening it requests `0`. Only a change of
+  position counts (not the position at power-up); in between, the app, MCP and button decide, so
+  the switch position may disagree with the speed.
 
 ## Server behaviour
 - Never publishes `set` with retain.

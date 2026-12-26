@@ -44,4 +44,18 @@ class Button {
   uint32_t downAt_ = 0;
 };
 
+// Latching switch. Only a change of position commands anything, so the app, MCP and
+// the button win in between, and the position found at power-up is ignored.
+class Switch {
+ public:
+  // Speed requested by a change (closed: 1, opened: 0), or -1. Change the two values here.
+  int update(bool closed, uint32_t now);
+
+ private:
+  bool started_ = false;
+  bool raw_ = false;
+  bool closed_ = false;
+  uint32_t changedAt_ = 0;
+};
+
 }  // namespace fan
