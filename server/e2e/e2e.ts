@@ -44,7 +44,8 @@ const env = {
   COMPOSE_PROFILES: '',
 };
 const project = `googly-fan-e2e-${process.pid}`;
-const composeArgs = ['compose', '-p', project, '-f', join(import.meta.dirname, '../../deploy/compose.yaml')];
+// --env-file /dev/null: the deploy/.env of a machine that hosts the stack must not leak into the test.
+const composeArgs = ['compose', '--env-file', '/dev/null', '-p', project, '-f', join(import.meta.dirname, '../../deploy/compose.yaml')];
 const downArgs = [...composeArgs, 'down', '-v', '--remove-orphans', '--rmi', 'local'];
 const compose = (...args: string[]) => run('docker', [...composeArgs, ...args], { env, maxBuffer: 1 << 24 });
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

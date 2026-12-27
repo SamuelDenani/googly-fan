@@ -2,42 +2,97 @@
 # Starts the stack with the secrets from Bitwarden Secrets Manager. Writes no secret file.
 #
 #   ./up.sh                 start or update
+#   ./up.sh --force         publish the tunnel even if another copy answers
 #   ./up.sh --reset-token   forget the token saved in the macOS Keychain, ask again
 #
-# Needs: docker compose and bws (Bitwarden Secrets Manager CLI).
-# Env:   BWS_ACCESS_TOKEN  machine account token; else macOS Keychain; else prompted
-#        BWS_PROJECT_ID    optional, limits bws to one project
-#        ALLOWED_HOSTS     optional, extra host names (not secret)
-#        WEB_PORT MQTT_PORT WEB_BIND MQTT_BIND   optional
-#        COMPOSE_PROFILES=tunnel  also publishes /mcp (needs FAN_MCP_TOKEN, FAN_TUNNEL_TOKEN)
+# Needs: docker compose and bws (Bitwarden Secrets Manager CLI); curl for the tunnel.
+# Token: BWS_ACCESS_TOKEN; else the macOS Keychain, or on Linux the one homelab-ponte's subir.sh
+#        keeps with systemd-creds (needs sudo); else prompted.
+# Settings that are not secret: the terminal, else deploy/.env (see .env.example).
+#        BWS_PROJECT_ID    limits bws to one project; required on Linux
+#        COMPOSE_PROFILES  tunnel publishes /mcp (needs FAN_MCP_TOKEN, FAN_TUNNEL_TOKEN)
+#        ALLOWED_HOSTS WEB_PORT MQTT_PORT WEB_BIND MQTT_BIND
 set -euo pipefail
 cd "$(dirname "$0")"
 
 keychain_service=googly-fan-bws
 account=${USER:-$(id -un)}
+cred_file=/etc/ponte/bws-access-token.cred
+public_mcp=https://fan.samueldenani.com/mcp
 
-case "${1:-}" in
-  '' | --reset-token) ;;
-  *) echo "unknown option: $1" >&2; exit 2 ;;
-esac
+reset_token=false
+force=false
+for arg in "$@"; do
+  case "$arg" in
+    --reset-token) reset_token=true ;;
+    --force) force=true ;;
+    *) echo "unknown option: $arg" >&2; exit 2 ;;
+  esac
+done
+
+# Only the name is printed, never the value.
+secrets='MQTT_PASSWORD_SERVER|MQTT_PASSWORD_FAN|FAN_MCP_TOKEN|FAN_TUNNEL_TOKEN|FAN_TS_AUTHKEY|FAN_OTA_PASSWORD|BWS_ACCESS_TOKEN'
+if [ -f .env ]; then
+  found=$(grep -v '^[[:space:]]*#' .env | grep -oE "($secrets)[[:space:]]*[=:]" | head -n 1 || true)
+  if [ -n "$found" ]; then
+    echo "remove the ${found%%[!A-Z_]*} line from deploy/.env: secrets come from Bitwarden" >&2
+    exit 1
+  fi
+fi
+
+# The values the script itself needs. Compose reads the rest of .env on its own.
+from_env_file() {
+  [ -f .env ] || return 0
+  sed -nE "s/^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*=//p" .env | tail -n 1 | sed 's/[[:space:]]#.*//' | tr -d "\"' \r"
+}
+[ -n "${BWS_PROJECT_ID+x}" ] || BWS_PROJECT_ID=$(from_env_file BWS_PROJECT_ID)
+[ -n "${COMPOSE_PROFILES+x}" ] || COMPOSE_PROFILES=$(from_env_file COMPOSE_PROFILES)
+export COMPOSE_PROFILES
+
+has_profile() { case ",$COMPOSE_PROFILES," in *,"$1",* | *',*,'*) return 0 ;; esac; return 1; }
 
 for bin in docker bws; do
   command -v "$bin" >/dev/null || { echo "missing: $bin" >&2; exit 1; }
 done
 
 has_keychain() { [ "$(uname -s)" = Darwin ] && command -v security >/dev/null; }
+has_creds() { [ "$(uname -s)" = Linux ] && command -v systemd-creds >/dev/null && command -v sudo >/dev/null; }
 
-if [ "${1:-}" = --reset-token ] && has_keychain; then
+if [ "$(uname -s)" = Linux ] && [ -z "$BWS_PROJECT_ID" ]; then
+  echo 'BWS_PROJECT_ID is required on Linux: the stored token also reads the homelab-ponte secrets,' >&2
+  echo 'and without it bws would load those too. Set it in deploy/.env (see .env.example).' >&2
+  exit 1
+fi
+
+# Two copies of one tunnel share its requests. With none here, a 401 means another one is serving.
+if has_profile tunnel; then
+  command -v curl >/dev/null || { echo 'missing: curl' >&2; exit 1; }
+  here=$(docker ps -q --filter label=com.docker.compose.project=googly-fan --filter label=com.docker.compose.service=tunnel)
+  if [ -z "$here" ]; then
+    code=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -X POST "$public_mcp" || true)
+    if [ "$code" = 401 ] && ! $force; then
+      echo "another copy already answers at $public_mcp. Stop it there first" >&2
+      echo '(docker compose --profile tunnel stop tunnel), or run ./up.sh --force.' >&2
+      exit 1
+    fi
+  fi
+fi
+
+if $reset_token && has_keychain; then
   security delete-generic-password -s "$keychain_service" -a "$account" >/dev/null 2>&1 || true
 fi
 
 # A value left over in this terminal must not pass for one that came from Bitwarden.
-unset MQTT_PASSWORD_SERVER MQTT_PASSWORD_FAN FAN_MCP_TOKEN FAN_TUNNEL_TOKEN
+unset MQTT_PASSWORD_SERVER MQTT_PASSWORD_FAN FAN_MCP_TOKEN FAN_TUNNEL_TOKEN FAN_TS_AUTHKEY
 
 save=false
+from_creds=false
 if [ -z "${BWS_ACCESS_TOKEN:-}" ]; then
   if has_keychain; then
     BWS_ACCESS_TOKEN=$(security find-generic-password -s "$keychain_service" -a "$account" -w 2>/dev/null || true)
+  elif has_creds && sudo test -f "$cred_file"; then
+    BWS_ACCESS_TOKEN=$(sudo systemd-creds decrypt --name=bws-access-token "$cred_file" - || true)
+    [ -z "$BWS_ACCESS_TOKEN" ] || from_creds=true
   fi
   if [ -z "${BWS_ACCESS_TOKEN:-}" ]; then
     read -r -s -p 'BWS_ACCESS_TOKEN: ' BWS_ACCESS_TOKEN || true
@@ -48,11 +103,20 @@ if [ -z "${BWS_ACCESS_TOKEN:-}" ]; then
 fi
 export BWS_ACCESS_TOKEN
 
+# The auth key only matters the first time the node joins the tailnet, so it is not required.
+check=': "${MQTT_PASSWORD_SERVER:?missing in Bitwarden}" "${MQTT_PASSWORD_FAN:?missing in Bitwarden}"'
+if has_profile tailnet; then
+  check="$check"'; [ -n "${FAN_TS_AUTHKEY:-}" ] || echo "warning: no FAN_TS_AUTHKEY in Bitwarden; a new tailnet node cannot join without it" >&2'
+fi
+
 # bws removes BWS_ACCESS_TOKEN from the environment of the command it runs.
-bws run ${BWS_PROJECT_ID:+--project-id "$BWS_PROJECT_ID"} -- \
-  ': "${MQTT_PASSWORD_SERVER:?missing in Bitwarden}" "${MQTT_PASSWORD_FAN:?missing in Bitwarden}" && docker compose up -d --build' || {
+bws run ${BWS_PROJECT_ID:+--project-id "$BWS_PROJECT_ID"} -- "$check && docker compose up -d --build" || {
   status=$?
-  echo 'Failed. If the saved token was revoked or replaced, run ./up.sh --reset-token' >&2
+  if $from_creds; then
+    echo "Failed. If the token in $cred_file was revoked, renew it in homelab-ponte: ./subir.sh --primary --reset-token" >&2
+  else
+    echo 'Failed. If the saved token was revoked or replaced, run ./up.sh --reset-token' >&2
+  fi
   exit "$status"
 }
 
