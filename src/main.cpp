@@ -4,6 +4,7 @@
 #include <ArduinoOTA.h>
 #include <AsyncMqttClient.h>
 #include <ESP8266WiFi.h>
+#include <LittleFS.h>
 
 #include "fan.h"
 #include "portal.h"
@@ -23,11 +24,16 @@ constexpr char kTopicState[] = "home/fan/speed/state";
 constexpr char kTopicAvailability[] = "home/fan/availability";
 constexpr uint32_t kMqttRetryMs = 5000;
 constexpr uint32_t kWifiLogMs = 30000;
+// Saved speed and boot count. In the filesystem, not in EEPROM: that rewrites the whole
+// sector that holds the broker settings.
+constexpr char kResumeFile[] = "/resume";
+constexpr char kResumeTemp[] = "/resume.tmp";
 
 Settings settings;
 fan::Controller controller;
 fan::Button button;
 fan::Switch latch;
+fan::Memory memory;
 AsyncMqttClient mqtt;
 
 // Written by the MQTT callbacks, consumed by loop().
@@ -49,10 +55,40 @@ void writeRelays(int speed) {
   if (speed == 2) digitalWrite(SPEED_2_RELAY, LOW);
 }
 
+int loadMemory() {
+  uint8_t record[fan::kRecordSize];
+  size_t len = 0;
+  if (!LittleFS.begin()) {
+    Serial.println("estado: flash indisponível, começa desligado");
+  } else if (File file = LittleFS.open(kResumeFile, "r")) {
+    if (file.size() == sizeof(record)) len = file.read(record, sizeof(record));
+  }
+  return memory.boot(record, len);
+}
+
+// Writes a copy and renames it over the old one: a power cut leaves one of the two, whole.
+// Opening the file itself with "w" would commit it empty first.
+void saveMemory() {
+  uint8_t record[fan::kRecordSize];
+  if (!memory.take(record)) return;
+  File file = LittleFS.open(kResumeTemp, "w");
+  const bool written = file && file.write(record, sizeof(record)) == sizeof(record);
+  file.close();
+  if (!written || !LittleFS.rename(kResumeTemp, kResumeFile)) {
+    Serial.println("estado: falha ao salvar na flash");
+  }
+}
+
+// Every user command (app, MCP, button, switch) goes through here, so it gets saved.
+void command(int speed, uint32_t now) {
+  controller.request(speed, now);
+  memory.command(speed);
+}
+
 void onMessage(char* topic, char* payload, AsyncMqttClientMessageProperties properties, size_t len,
                size_t index, size_t total) {
-  if (properties.retain || index != 0 || len != total || strcmp(topic, kTopicSet) != 0) return;
-  const int speed = fan::parseSpeed(payload, len);
+  if (index != 0 || len != total || strcmp(topic, kTopicSet) != 0) return;
+  const int speed = fan::parseCommand(properties.retain, payload, len);
   if (speed >= 0) pendingSpeed = speed;
 }
 
@@ -97,7 +133,8 @@ void mqttLoop(uint32_t now) {
     }
     return;
   }
-  if (justConnected) {
+  // Waits out the dead time, so "online" never goes out before the restored speed.
+  if (justConnected && !controller.settling()) {
     justConnected = false;
     mqtt.subscribe(kTopicSet, 1);
     stateDirty = announceOnline = true;
@@ -151,7 +188,7 @@ void otaLoop() {
 }  // namespace
 
 void setup() {
-  // Relays off before anything else; speed is never restored.
+  // Relays off before anything else; the saved speed comes back further down.
   digitalWrite(SPEED_1_RELAY, HIGH);
   digitalWrite(SPEED_2_RELAY, HIGH);
   pinMode(SPEED_1_RELAY, OUTPUT);
@@ -166,6 +203,16 @@ void setup() {
   Serial.printf("\nboot: servidor %s:%u, usuário %s, senha MQTT %s\n",
                 settings.host[0] ? settings.host : "(nenhum)", settings.port, settings.user,
                 settings.pass[0] ? "salva" : "vazia");
+  // Restored before any network setup. loop() engages the relay after the dead time.
+  const int restored = loadMemory();
+  saveMemory();  // this boot is on record before the motor can pull the supply down
+  if (memory.held()) {
+    Serial.printf("boot: %u reinícios seguidos sem %u s estáveis; desligado até um novo comando\n",
+                  fan::kMaxUnstableBoots, fan::kStableMs / 1000);
+  } else {
+    Serial.printf("boot: velocidade salva %d\n", restored);
+  }
+  controller.request(restored, millis());
   WiFi.mode(WIFI_STA);
   WiFi.hostname(kDeviceId);
   WiFi.setAutoReconnect(true);
@@ -179,11 +226,11 @@ void loop() {
   const uint32_t now = millis();
 
   const fan::Press press = button.update(digitalRead(BUTTON) == LOW, now);
-  if (press == fan::Press::kShort) controller.next(now);
+  if (press == fan::Press::kShort) command((controller.target() + 1) % 3, now);
   const int switched = latch.update(digitalRead(SWITCH) == LOW, now);
-  if (switched >= 0) controller.request(switched, now);
+  if (switched >= 0) command(switched, now);
   if (pendingSpeed >= 0) {
-    controller.request(pendingSpeed, now);
+    command(pendingSpeed, now);
     pendingSpeed = -1;
   }
   if (controller.update(now)) {
@@ -191,6 +238,8 @@ void loop() {
     Serial.printf("velocidade: %d\n", controller.engaged());
   }
   writeRelays(controller.engaged());
+  memory.update(now);
+  saveMemory();
 
   if (press == fan::Press::kHold && !portalActive()) {
     mqtt.disconnect(true);

@@ -4,9 +4,67 @@
 
 namespace fan {
 
+namespace {
+
+constexpr uint8_t kRecordMagic = 0xA5;
+
+// Differs for any change of speed or boots, so a half-written record does not pass.
+uint8_t checkByte(uint8_t speed, uint8_t boots) { return ~(speed << 4 | boots); }
+
+}  // namespace
+
 int parseSpeed(const char* payload, size_t len) {
   if (len != 1 || payload[0] < '0' || payload[0] > '2') return -1;
   return payload[0] - '0';
+}
+
+int parseCommand(bool retained, const char* payload, size_t len) {
+  return retained ? -1 : parseSpeed(payload, len);
+}
+
+int Memory::boot(const uint8_t* data, size_t len) {
+  if (len == kRecordSize && data[0] == kRecordMagic && data[1] <= 2 &&
+      data[2] <= kMaxUnstableBoots + 1 && data[3] == checkByte(data[1], data[2])) {
+    speed_ = data[1];
+    boots_ = data[2];
+  }
+  held_ = boots_ >= kMaxUnstableBoots;
+  if (boots_ <= kMaxUnstableBoots) ++boots_;  // counted before any relay is engaged
+  dirty_ = true;
+  return held_ ? 0 : speed_;
+}
+
+void Memory::command(int speed) {
+  if (speed < 0 || speed > 2) return;
+  if (held_) {
+    held_ = false;
+    boots_ = stable_ ? 0 : 1;
+    dirty_ = true;
+  }
+  if (speed != speed_) {
+    speed_ = speed;
+    dirty_ = true;
+  }
+}
+
+void Memory::update(uint32_t uptime) {
+  if (stable_ || uptime < kStableMs) return;
+  stable_ = true;
+  // While held, the count stays: only a command ends the hold, even across restarts.
+  if (!held_ && boots_ != 0) {
+    boots_ = 0;
+    dirty_ = true;
+  }
+}
+
+bool Memory::take(uint8_t (&record)[kRecordSize]) {
+  if (!dirty_) return false;
+  dirty_ = false;
+  record[0] = kRecordMagic;
+  record[1] = speed_;
+  record[2] = boots_;
+  record[3] = checkByte(speed_, boots_);
+  return true;
 }
 
 int parsePort(const char* text) {

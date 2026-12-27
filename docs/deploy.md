@@ -141,7 +141,9 @@ Ainda por USB, com a rede elétrica desconectada:
 - [ ] Pela tela do celular: 1, 2 e desligado.
 - [ ] Desligue o roteador ou pare o servidor: o botão continua funcionando.
 - [ ] Feche a chave: velocidade 1, e a tela acompanha. Abra: desliga.
-- [ ] Tire e ponha a energia com a chave fechada: volta desligado.
+- [ ] Na velocidade 2, tire e ponha a energia: volta na 2. Desligado, volta desligado.
+- [ ] Tire e ponha a energia com a chave fechada: volta como estava, a chave não muda nada.
+- [ ] Reinicie 3 vezes seguidas com menos de 60 s cada: na 4ª fica desligado e a serial diz por quê.
 - [ ] Segure 5 s: o portal abre.
 
 ### 4. Chave liga/desliga (D5)
@@ -152,7 +154,7 @@ Fios longe da parte de rede.
 - Fechar liga na velocidade 1. Abrir desliga.
 - Só a mudança de posição manda: depois dela, o app, o MCP e o botão continuam valendo, então a
   chave pode ficar fechada com o ventilador desligado (ou o contrário).
-- Ao ligar a energia, começa desligado mesmo com a chave fechada: abra e feche.
+- Ao ligar a energia, volta na última velocidade comandada; a posição da chave não conta.
 
 A chave não abre o portal; isso continua no botão do `D3`.
 
