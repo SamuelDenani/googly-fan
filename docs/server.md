@@ -50,7 +50,10 @@ would keep disconnecting each other.
 | `ALLOWED_HOSTS` | empty | extra host names, comma separated |
 | `WEB_PORT`, `MQTT_PORT` | 8790, 1883 | host ports (compose) |
 | `WEB_BIND`, `MQTT_BIND` | 0.0.0.0 | host addresses (compose) |
+| `COMPOSE_PROFILES`, `BWS_PROJECT_ID` | none | `up.sh`; the project id is required on Linux |
 | `MQTT_URL`, `MQTT_USERNAME`, `MQTT_PASSWORD`, `PORT`, `BIND` | see `src/main.ts` | service, outside compose |
+
+Settings that are not secret can live in `deploy/.env` (see `deploy/.env.example`).
 
 ## HTTPS and installing the PWA
 

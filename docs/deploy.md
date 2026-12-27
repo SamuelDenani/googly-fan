@@ -45,8 +45,20 @@ cd ~/Code/googly-fan/deploy
 ./up.sh
 ```
 
-Ele pede o token uma vez e guarda no Chaveiro (no Linux, pede sempre). Se usou um projeto que já existia:
-`env BWS_PROJECT_ID=<id> ./up.sh`.
+No Mac, ele pede o token uma vez e guarda no Chaveiro.
+
+O que não é segredo fica em `deploy/.env` (copie de `.env.example`), para não digitar a cada subida:
+`COMPOSE_PROFILES`, `BWS_PROJECT_ID`, `WEB_BIND`, `MQTT_BIND`, `ALLOWED_HOSTS`. Uma variável do terminal
+ganha do arquivo. Se o arquivo tiver um segredo, o `up.sh` recusa subir. Use `BWS_PROJECT_ID` se o
+token lê mais de um projeto.
+
+**No Linux (o WSL do desktop):**
+
+- `BWS_PROJECT_ID` é obrigatório.
+- O token é o que o `subir.sh` da homelab-ponte guardou em `/etc/ponte` (pede a senha do `sudo`). A
+  conta de máquina da ponte precisa de **leitura** no projeto do ventilador. Sem o arquivo, o token é
+  pedido a cada subida e não é gravado.
+- `curl` é usado quando o túnel está ligado.
 
 ```sh
 docker compose ps
@@ -205,9 +217,14 @@ Crie `FAN_MCP_TOKEN`, gerado no Bitwarden, só letras e números, **32 ou mais**
 cd ~/Code/googly-fan/deploy
 ```
 
+Ponha `COMPOSE_PROFILES=tunnel` no `deploy/.env` e rode:
+
 ```sh
-env COMPOSE_PROFILES=tunnel ./up.sh
+./up.sh
 ```
+
+Se outra cópia do túnel já responde em `fan.samueldenani.com` (outra máquina), o `up.sh` recusa: pare a
+de lá antes. `./up.sh --force` passa por cima, e as duas passam a dividir os pedidos.
 
 ### 4. Conferir (esperado: 401 e 404)
 

@@ -51,5 +51,7 @@ jobs:
           cache: npm
           cache-dependency-path: server/package-lock.json
       - run: npm ci
+      # A host's own settings file must not change what the test starts.
+      - run: printf 'COMPOSE_PROFILES=tunnel\nWEB_PORT=1\nALLOWED_HOSTS=evil.example\n' > ../deploy/.env
       # Real compose stack with throwaway passwords generated in the test process.
       - run: npm run e2e
