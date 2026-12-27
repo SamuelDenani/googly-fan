@@ -11,6 +11,7 @@
 # Settings that are not secret: the terminal, else deploy/.env (see .env.example).
 #        BWS_PROJECT_ID    limits bws to one project; required on Linux
 #        COMPOSE_PROFILES  tunnel publishes /mcp (needs FAN_MCP_TOKEN, FAN_TUNNEL_TOKEN)
+#                          tailnet puts the panel at https://fan.<tailnet>.ts.net (FAN_TS_AUTHKEY once)
 #        ALLOWED_HOSTS WEB_PORT MQTT_PORT WEB_BIND MQTT_BIND
 set -euo pipefail
 cd "$(dirname "$0")"

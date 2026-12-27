@@ -13,4 +13,5 @@ Os passos estão em [docs/deploy.md](docs/deploy.md).
 | Confirmar o comportamento da chave | escolhi: abrir desliga, só a mudança manda, no boot a posição não conta, volta a última velocidade | deploy.md B4 |
 | Publicar o MCP (token, túnel, conector) | a conta é sua, e abre o ventilador para a internet | deploy.md C |
 | Decidir onde fica o botão | o portal só abre pelo botão do D3, que fica preso dentro do ventilador | deploy.md B5 |
+| Criar o `FAN_TS_AUTHKEY`, ligar o perfil `tailnet` no desktop e desligar a expiração da chave do nó `fan` | a conta do Tailscale e o cofre são seus | deploy.md A3 |
 | No desktop: dar à conta de máquina da ponte **leitura** no projeto do ventilador e criar `deploy/.env` com o `BWS_PROJECT_ID` | o `up.sh` usa o token que a ponte já guardou; o cofre é seu | deploy.md A2 |

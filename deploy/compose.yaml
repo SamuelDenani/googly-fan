@@ -24,6 +24,12 @@ services:
       # The image declares these as volumes; nothing here is meant to survive a restart.
       - /mosquitto/data
       - /mosquitto/log
+    # Only that the port is open: a login would need the password on the command line.
+    healthcheck:
+      test: ["CMD-SHELL", "netstat -ltn | grep -q ':1883 '"]
+      interval: 30s
+      start_period: 10s
+      start_interval: 1s
     mem_limit: 64m
 
   app:
@@ -54,7 +60,7 @@ services:
   # It shares a network with the app only, so it cannot reach the broker.
   tunnel:
     profiles: [tunnel]
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:2026.12.2
     restart: unless-stopped
     command: tunnel --no-autoupdate run
     environment:
@@ -66,6 +72,32 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 128m
+
+  # Off unless asked: the `tailnet` profile gives the panel its own node, https://fan.<tailnet>.ts.net.
+  # serve.json publishes 443 to the panel only; never Funnel.
+  tailscale:
+    profiles: [tailnet]
+    image: tailscale/tailscale:v1.106.6
+    restart: unless-stopped
+    network_mode: service:app
+    environment:
+      TS_HOSTNAME: fan
+      # Only used the first time the node joins; the state volume keeps it after that.
+      TS_AUTHKEY: ${FAN_TS_AUTHKEY:-}
+      TS_ACCEPT_DNS: "false"
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      - ./tailscale:/config:ro
+    # A restart of the app leaves this container in its old, empty network. Restart it to rejoin.
+    healthcheck:
+      test: ["CMD-SHELL", "grep -q eth /proc/net/dev || kill 1"]
+      interval: 30s
+    mem_limit: 128m
+
+volumes:
+  tailscale-state: {}
 
 networks:
   tunnel: {}

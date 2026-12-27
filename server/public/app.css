@@ -75,6 +75,9 @@ body[data-view="2"] .eye-right .pupil { animation-duration: .65s; animation-dire
 h1 { font-size: clamp(2rem, 11vw, 3.25rem); font-weight: 900; line-height: 1.05; letter-spacing: -.03em; }
 .readout p { margin: .375rem auto 0; max-width: 22rem; min-height: 2.8em; font-size: 1rem; line-height: 1.4; color: var(--muted); font-weight: 500; }
 
+/* Old news: set apart from the current state above it. */
+.readout #last { min-height: 0; margin-top: .75rem; color: var(--ink); font-weight: 700; }
+
 .alert { margin: .25rem 0 .75rem; padding: .75rem 1rem; border-radius: 1rem; background: #fff; color: #8f1414; font-size: .9375rem; font-weight: 700; line-height: 1.35; }
 .alert:empty { padding: 0; margin: 0 0 1rem; }
 

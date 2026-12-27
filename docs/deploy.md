@@ -82,6 +82,17 @@ tailscale serve --bg --https=8790 http://127.0.0.1:8790
 Abra `https://samuels-macbook-air.taile42608.ts.net:8790` no celular e use "Adicionar à tela inicial".
 Nunca use `funnel`.
 
+**No host da pilha (o desktop), endereço próprio e sem porta:**
+
+1. No painel do Tailscale, crie uma auth key (não precisa ser reutilizável) e guarde como
+   `FAN_TS_AUTHKEY` no projeto do ventilador no Bitwarden.
+2. No `deploy/.env`: `COMPOSE_PROFILES=tailnet` (ou `tunnel,tailnet`). Rode `./up.sh`.
+3. Em Machines, no nó `fan`, desligue a expiração da chave ("Disable key expiry").
+4. Abra `https://fan.taile42608.ts.net` e instale por ali.
+
+A chave só vale no primeiro ingresso; depois o nó fica no volume. Sem ela, o `up.sh` só avisa.
+Se o nome `fan` já existir na tailnet, o nó entra como `fan-1`.
+
 ### 4. Testar sem a placa (opcional)
 
 ```sh

@@ -21,6 +21,8 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     fetch(event.request)
       .then((response) => {
+        // Behind a proxy a stopped server is a 502, not a failed request.
+        if (response.status >= 502) return caches.match(event.request).then((hit) => hit ?? response);
         if (response.ok) {
           const copy = response.clone();
           event.waitUntil(caches.open(CACHE).then((cache) => cache.put(event.request, copy)));
