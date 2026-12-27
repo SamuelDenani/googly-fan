@@ -51,6 +51,12 @@ jobs:
           cache: npm
           cache-dependency-path: server/package-lock.json
       - run: npm ci
+      - name: Compose file is valid with every profile combination
+        run: |
+          for profiles in '' tailnet tunnel tailnet,tunnel; do
+            COMPOSE_PROFILES=$profiles docker compose --env-file /dev/null -f ../deploy/compose.yaml config --quiet
+          done
+          python3 -m json.tool ../deploy/tailscale/serve.json > /dev/null
       # A host's own settings file must not change what the test starts.
       - run: printf 'COMPOSE_PROFILES=tunnel\nWEB_PORT=1\nALLOWED_HOSTS=evil.example\n' > ../deploy/.env
       # Real compose stack with throwaway passwords generated in the test process.

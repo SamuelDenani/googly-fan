@@ -18,6 +18,30 @@ let requested = null; // tapped here, no reply yet
 let heardAt = Date.now();
 let everHeard = false;
 let retryTimer, replyTimer, alertTimer;
+// The last speed the board confirmed, kept on the device to show as old news when the link is gone.
+let last = loadLast();
+
+function loadLast() {
+  try {
+    const { speed, at } = JSON.parse(localStorage.getItem('last-reading'));
+    return [0, 1, 2].includes(speed) && Number.isFinite(at) ? { speed, at } : null;
+  } catch {
+    return null; // nothing stored, or storage blocked
+  }
+}
+
+function keepLast(speed) {
+  last = { speed, at: Date.now() };
+  try {
+    localStorage.setItem('last-reading', JSON.stringify(last));
+  } catch {} // storage blocked: the reading lasts as long as the page
+}
+
+function oldReading() {
+  const when = new Date(last.at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const what = NAMES[last.speed].toLowerCase().replace(' ', '\u00a0'); // "velocidade 2" stays on one line
+  return `Última leitura (${when}): ${what}. Pode ter mudado.`;
+}
 
 function say(element, text) {
   if (element.textContent !== text) element.textContent = text;
@@ -57,6 +81,9 @@ function render() {
   say($('title'), title);
   say($('detail'), detail);
   say($('link'), link);
+  const stale = last !== null && (view === 'disconnected' || view === 'offline');
+  $('last').hidden = !stale;
+  say($('last'), stale ? oldReading() : '');
   themeColor.content = getComputedStyle(document.body).getPropertyValue('--ground').trim();
 
   const online = Boolean(board?.online);
@@ -108,6 +135,8 @@ function connect() {
     if (message.type === 'state') {
       board = message;
       everHeard = true;
+      // online already implies the broker link; speed is null unless it can be presented as current.
+      if (board.online && board.speed !== null) keepLast(board.speed);
       render();
     } else if (message.type === 'result') {
       settle(message);

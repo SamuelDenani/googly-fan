@@ -25,7 +25,8 @@ MCP client --/mcp-----+
 cd server
 npm ci
 npm run typecheck
-npm test        # no Docker needed (in-process broker)
+npm test        # no Docker needed (in-process broker); the page test needs Google Chrome,
+                # or CHROME_PATH pointing at a Chromium binary
 npm run e2e     # real compose stack under its own project name, removed afterwards
 ```
 
@@ -57,9 +58,16 @@ Settings that are not secret can live in `deploy/.env` (see `deploy/.env.example
 
 ## HTTPS and installing the PWA
 
-The app works over plain HTTP on the LAN. Installing it needs HTTPS, which comes from
-Tailscale (run on the machine that hosts the stack; `serve` is tailnet only, `funnel` would
-be public and must not be used):
+The app works over plain HTTP on the LAN. Installing it, and opening it without a network, needs
+HTTPS, which comes from Tailscale.
+
+On the host that runs the stack, the `tailnet` Compose profile gives the panel its own node,
+`https://fan.<tailnet>.ts.net`, with no port (`deploy/tailscale/serve.json` publishes 443 to the
+panel only). It needs `FAN_TS_AUTHKEY` in Bitwarden for the first join; the node's identity then
+stays in the `tailscale-state` volume.
+
+Without the profile, the machine's own Tailscale can serve it (`serve` is tailnet only, `funnel`
+would be public and must not be used):
 
 ```sh
 tailscale serve --bg 8790
@@ -113,11 +121,14 @@ nothing in this repo writes them to a file (the Mosquitto password file is in tm
   unacknowledged QoS 1 publishes after reconnecting, which could switch the fan on minutes
   later.
 - **Offline hides the speed** (`speed: null`), so no client can present an old value as current.
+  The page alone keeps the last confirmed speed on the device and, with no server, no broker or no
+  board, shows it as an old reading with its time. Title, drawing and buttons stay offline, and
+  nothing is queued.
 - **WebSocket heartbeat** every 10 s as a message, because a page cannot see protocol pings.
   The page reconnects after 25 s of silence and when a phone wakes up.
 - **MCP stateless**, a server per request: nothing to keep between two small tools.
 - **Service worker is network first.** It exists to open the shell and say "Sem conexão", not
-  to serve old code.
+  to serve old code. A 502 or worse from a proxy also falls back to the cached shell.
 - **Interface.** It is a one-screen remote, not a dashboard. The face is a mint enamel desk
   fan with googly eyes: the fan and the background show the confirmed state (eyes resting,
   rocking, spinning, or closed when unknown), and the dark button marks it. A request is a
