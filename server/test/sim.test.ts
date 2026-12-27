@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import type { MqttClient } from 'mqtt';
 import { SimBoard } from '../sim/board.ts';
-import { TOPIC } from '../src/contract.ts';
+import { type Speed, TOPIC } from '../src/contract.ts';
 import { eventually, rawClient, sleep, startBroker } from './helpers.ts';
 
 let broker: Awaited<ReturnType<typeof startBroker>>;
@@ -25,8 +25,8 @@ const reported = (topic: string) => broker.published.filter((m) => m.topic === t
 const states = () => reported(TOPIC.state);
 const command = (payload: string, retain = false) => server.publishAsync(TOPIC.set, payload, { qos: 1, retain });
 
-async function boot(deadTimeMs = 100) {
-  sim = new SimBoard({ url: broker.url, deadTimeMs });
+async function boot(deadTimeMs = 100, savedSpeed: Speed = 0) {
+  sim = new SimBoard({ url: broker.url, deadTimeMs, savedSpeed });
   await eventually(() => reported(TOPIC.availability).includes('online'));
   return sim;
 }
@@ -35,6 +35,23 @@ test('boots off and publishes state, then online, both retained', async () => {
   await boot();
   assert.deepEqual(broker.published, [
     { topic: TOPIC.state, payload: '0', retain: true },
+    { topic: TOPIC.availability, payload: 'online', retain: true },
+  ]);
+});
+
+test('resumes the saved speed after a power cut and reports it before online', async () => {
+  const before = await boot(20);
+  await command('2');
+  await eventually(() => before.speed === 2);
+  await before.stop();
+  broker.published.length = 0;
+  await command('1', true);
+  broker.published.length = 0;
+  const after = await boot(20, before.saved);
+  await sleep(100);
+  assert.equal(after.speed, 2);
+  assert.deepEqual(broker.published, [
+    { topic: TOPIC.state, payload: '2', retain: true },
     { topic: TOPIC.availability, payload: 'online', retain: true },
   ]);
 });

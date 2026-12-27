@@ -44,7 +44,7 @@ Não grave a placa, não abra a serial e não suba nada no homelab sem o usuári
 ## Firmware (`platformio.ini`, `src/`, `lib/`)
 
 - Estado seguro no boot, escrito antes do `pinMode`. Não restaure atuador depois de queda de luz
-  sem o usuário pedir.
+  sem o usuário pedir. Se pedir, veja `fan::Memory` (fora da EEPROM, atômico, trava contra loop).
 - Lógica sem hardware em `lib/`, com `[env:native]` e Unity. `main.cpp` só liga pinos e rede.
 - Nada bloqueia o `loop`: `AsyncMqttClient`, `WiFi.begin()` sem esperar, portal não bloqueante.
 - O controle físico funciona sem Wi-Fi e sem servidor.

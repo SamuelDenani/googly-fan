@@ -13,7 +13,13 @@ Device id: `fan` (MQTT client id and default MQTT username of the board).
 Payloads are plain ASCII, exactly one of the listed values: no spaces, no newline, no JSON.
 
 ## Board behaviour
-- Boots with both relays off (speed `0`), also after a power cut. Speed is never persisted.
+- Every commanded speed (app, MCP, button, switch) is saved in flash when it changes. An off the
+  firmware forces (start of an OTA update) is not a command and is not saved.
+- Boots with both relays off, then restores the saved speed, also after a power cut, without
+  waiting for Wi-Fi or the broker (the 500 ms wait applies). Missing or invalid data means `0`.
+- Restart loop: after 3 boots in a row that did not stay up for 60 s, the board stays off until a
+  new command arrives, also across further restarts. It logs why on serial.
+- A retained `set` or the switch position at boot never changes the restored speed.
 - A change turns both relays off, waits 500 ms, then engages at most one. `state` is published after
   that, so it reports what the relays were told to do, not a measurement of the motor.
 - A command for a different speed during the wait replaces the target and restarts the wait;
@@ -21,7 +27,8 @@ Payloads are plain ASCII, exactly one of the listed values: no spaces, no newlin
 - A command equal to the current speed republishes `state` (acts as confirmation).
 - Ignores: retained commands, any other payload, anything received on another topic.
 - Connects with a clean session, so commands sent while it was offline are dropped, never replayed.
-- On connect: subscribe to `set`, publish `state`, then publish `online`.
+- On connect: subscribe to `set`, publish `state`, then publish `online`. A restored speed is
+  engaged first, so `state` already carries it.
 - Last will: `offline` on `availability`, retained. Keepalive 15 s, so a dead board is reported in ~25 s.
 - The physical button and switch work with no Wi-Fi and no broker.
 - Latching switch on D5: closing it requests `1`, opening it requests `0`. Only a change of

@@ -11,15 +11,25 @@
 - **OTA stays off** until a password of 8+ characters is saved.
 - **`/update`, `/u` and `/erase` return 404.** WiFiManager serves them regardless of its menu; they
   allow firmware upload and Wi-Fi erase from the portal network.
-- **Board restarts after a portal save** (fan goes off). Simpler than re-wiring MQTT and OTA live.
+- **Board restarts after a portal save** (fan stops, then resumes). Simpler than re-wiring MQTT and
+  OTA live.
 - **Settings in EEPROM** as one struct with a magic number; Wi-Fi credentials stay in the SDK.
+- **The fan resumes its last speed after a restart**, asked for. It can therefore start by itself
+  when the power comes back.
+- **Speed and boot count live in a LittleFS file**, not next to the settings: an EEPROM commit
+  erases the whole sector, so a power cut during a speed change could lose the broker settings.
+  RTC memory would not survive a power cut. LittleFS also spreads the wear.
+- **Write a copy, then rename.** `LittleFS.open(path, "w")` on the ESP8266 core syncs the empty
+  file at once; the rename is atomic.
+- **The boot count is written before the relay engages**, so a supply that dips when the motor
+  starts is still counted. That is up to two writes per boot.
 - **`state` is commanded, not measured.** There is no feedback from relays or motor.
 - **Relay release is unconditional, engage goes through 500 ms**, including speed 0 -> 1 and the
   report of speed 0.
 
 - **Latching switch (D5 to GND, `INPUT_PULLUP`).** Asked for: closing it turns speed 1 on. Chosen
   as defaults, not asked for: opening turns off; only a change commands; a switch already closed at
-  power-up does not start the fan, like everything else here. To change what each position does,
+  power-up does not change the restored speed. To change what each position does,
   edit `fan::Switch::update`.
 
 - **Settings page on the LAN** (`src/web.cpp`), a separate small server rather than WiFiManager's
@@ -30,6 +40,9 @@
 - **Serial messages are in Portuguese** and never include a password.
 
 ## Known limits
+- A speed commanded in the instant the power fails may not be saved; the previous one returns.
+- Unplugging the fan 3 times in a row within a minute of each start also trips the restart guard.
+- The first boot with this firmware starts off: nothing is saved yet.
 - The settings page is plain HTTP: a new MQTT password typed there crosses the LAN in clear text.
 - A slow or broken request to that page can stall the loop (button, switch) for a few seconds.
 - The MQTT library does not report why a session failed; the broker log does.

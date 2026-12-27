@@ -1,9 +1,13 @@
+#include <string.h>
 #include <unity.h>
+
+#include <initializer_list>
 
 #include "fan.h"
 
 using fan::Button;
 using fan::Controller;
+using fan::Memory;
 using fan::Press;
 using fan::Switch;
 
@@ -164,6 +168,203 @@ void test_forms_from_other_sites_are_refused() {
   TEST_ASSERT_FALSE(fan::sameOrigin("null", "192.168.0.5"));
 }
 
+// Flash that keeps the last record, across the Memory objects that stand for boots.
+struct Flash {
+  uint8_t data[fan::kRecordSize] = {};
+  size_t len = 0;
+  int writes = 0;
+
+  int boot(Memory& m) {
+    const int speed = m.boot(data, len);
+    save(m);
+    return speed;
+  }
+  bool save(Memory& m) {
+    if (!m.take(data)) return false;
+    len = sizeof(data);
+    ++writes;
+    return true;
+  }
+};
+
+// A flash holding this speed, written by a boot that then stayed up.
+Flash flashWith(int speed) {
+  Flash flash;
+  Memory m;
+  flash.boot(m);
+  m.command(speed);
+  m.update(fan::kStableMs);
+  flash.save(m);
+  return flash;
+}
+
+int restoredAfterStableBoot(Flash flash) {
+  Memory m;
+  return flash.boot(m);
+}
+
+void test_saves_every_change_and_nothing_else() {
+  Flash flash = flashWith(0);
+  Memory m;
+  flash.boot(m);
+  m.command(0);
+  TEST_ASSERT_FALSE(flash.save(m));
+  for (int speed : {1, 2, 0}) {  // off is saved at once, like the others
+    m.command(speed);
+    TEST_ASSERT_TRUE(flash.save(m));
+    TEST_ASSERT_EQUAL(speed, restoredAfterStableBoot(flash));
+    m.command(speed);
+    TEST_ASSERT_FALSE(flash.save(m));
+  }
+  m.command(3);
+  m.command(-1);
+  TEST_ASSERT_FALSE(flash.save(m));
+  m.update(fan::kStableMs);
+  TEST_ASSERT_TRUE(flash.save(m));  // clears the boot count, once
+  m.update(fan::kStableMs + 1);
+  m.update(10);  // millis() rolled over
+  TEST_ASSERT_FALSE(flash.save(m));
+}
+
+void test_missing_or_invalid_data_means_off() {
+  Memory nothing;
+  TEST_ASSERT_EQUAL(0, nothing.boot(nullptr, 0));
+
+  const Flash good = flashWith(2);
+  TEST_ASSERT_EQUAL(2, restoredAfterStableBoot(good));
+  for (size_t len = 0; len < fan::kRecordSize; ++len) {
+    Flash cut = good;
+    cut.len = len;
+    TEST_ASSERT_EQUAL(0, restoredAfterStableBoot(cut));
+  }
+  for (size_t byte = 0; byte < fan::kRecordSize; ++byte) {
+    for (int bit = 0; bit < 8; ++bit) {
+      Flash bad = good;
+      bad.data[byte] ^= 1 << bit;
+      TEST_ASSERT_EQUAL(0, restoredAfterStableBoot(bad));
+    }
+  }
+}
+
+// A write cut at any byte, over old, erased or zeroed flash: the old speed, the new one or
+// off, never a third one.
+void test_power_loss_during_a_write() {
+  for (int before = 0; before <= 2; ++before) {
+    for (int after = 0; after <= 2; ++after) {
+      const Flash old = flashWith(before);
+      const Flash done = flashWith(after);
+      for (size_t cut = 0; cut <= fan::kRecordSize; ++cut) {
+        for (int rest : {-1, 0x00, 0xFF}) {  // -1: the old bytes
+          Flash torn = old;
+          if (rest >= 0) memset(torn.data, rest, sizeof(torn.data));
+          memcpy(torn.data, done.data, cut);
+          const int speed = restoredAfterStableBoot(torn);
+          TEST_ASSERT_TRUE(speed == before || speed == after || speed == 0);
+        }
+      }
+      // Cut before the write even started: the old record is still there.
+      TEST_ASSERT_EQUAL(before, restoredAfterStableBoot(old));
+    }
+  }
+}
+
+// An OTA update turns the relays off without telling Memory, then the board restarts.
+void test_only_a_command_changes_the_saved_speed() {
+  Flash flash = flashWith(2);
+  for (int restart = 0; restart < 3; ++restart) {
+    Memory m;
+    TEST_ASSERT_EQUAL(2, flash.boot(m));
+    m.update(fan::kStableMs);
+    flash.save(m);
+  }
+}
+
+void test_fourth_boot_in_a_row_stays_off() {
+  Flash flash = flashWith(2);
+  for (int boot = 1; boot <= 3; ++boot) {
+    Memory m;
+    TEST_ASSERT_EQUAL(2, flash.boot(m));
+    TEST_ASSERT_FALSE(m.held());
+    m.update(fan::kStableMs - 1);
+    flash.save(m);
+  }
+  for (int boot = 4; boot <= 300; ++boot) {  // stays held, even after running for long
+    Memory m;
+    TEST_ASSERT_EQUAL(0, flash.boot(m));
+    TEST_ASSERT_TRUE(m.held());
+    m.update(fan::kStableMs);
+    flash.save(m);
+  }
+}
+
+void test_a_stable_run_resets_the_count() {
+  Flash flash = flashWith(1);
+  for (int round = 0; round < 3; ++round) {
+    for (int boot = 0; boot < 2; ++boot) {
+      Memory crash;
+      TEST_ASSERT_EQUAL(1, flash.boot(crash));
+    }
+    Memory m;
+    TEST_ASSERT_EQUAL(1, flash.boot(m));
+    m.update(fan::kStableMs);
+    flash.save(m);
+  }
+}
+
+Flash heldFlash() {
+  Flash flash = flashWith(2);
+  for (int boot = 0; boot < 3; ++boot) {
+    Memory m;
+    flash.boot(m);
+  }
+  return flash;
+}
+
+void test_a_command_ends_the_hold() {
+  for (int speed = 0; speed <= 2; ++speed) {
+    Flash flash = heldFlash();
+    Memory m;
+    flash.boot(m);
+    m.command(speed);
+    TEST_ASSERT_FALSE(m.held());
+    TEST_ASSERT_TRUE(flash.save(m));
+    TEST_ASSERT_EQUAL(speed, restoredAfterStableBoot(flash));
+  }
+  // Commanded after a long wait: the count starts over right away.
+  Flash flash = heldFlash();
+  Memory late;
+  flash.boot(late);
+  late.update(fan::kStableMs);
+  late.command(1);
+  flash.save(late);
+  for (int boot = 0; boot < 3; ++boot) {
+    Memory m;
+    TEST_ASSERT_EQUAL(1, flash.boot(m));
+  }
+  Memory fourth;
+  TEST_ASSERT_EQUAL(0, flash.boot(fourth));
+}
+
+// Restoring goes through the dead time, and the switch found closed does not override it.
+void test_restore_at_boot() {
+  Controller c;
+  Switch s;
+  c.request(2, 0);
+  TEST_ASSERT_EQUAL(-1, s.update(true, 0));
+  TEST_ASSERT_TRUE(c.settling());  // main.cpp holds "online" back meanwhile
+  TEST_ASSERT_EQUAL(0, c.engaged());
+  TEST_ASSERT_EQUAL(2, c.target());
+  TEST_ASSERT_TRUE(c.update(500));
+  TEST_ASSERT_FALSE(c.settling());
+  TEST_ASSERT_EQUAL(2, c.engaged());
+  TEST_ASSERT_EQUAL(-1, s.update(true, 1000));
+}
+
+void test_retained_commands_are_ignored() {
+  TEST_ASSERT_EQUAL(-1, fan::parseCommand(true, "2", 1));
+  TEST_ASSERT_EQUAL(2, fan::parseCommand(false, "2", 1));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_parse_accepts_only_the_three_speeds);
@@ -183,5 +384,14 @@ int main() {
   RUN_TEST(test_switch_bounce_is_ignored);
   RUN_TEST(test_port_accepts_only_valid_numbers);
   RUN_TEST(test_forms_from_other_sites_are_refused);
+  RUN_TEST(test_saves_every_change_and_nothing_else);
+  RUN_TEST(test_missing_or_invalid_data_means_off);
+  RUN_TEST(test_power_loss_during_a_write);
+  RUN_TEST(test_only_a_command_changes_the_saved_speed);
+  RUN_TEST(test_fourth_boot_in_a_row_stays_off);
+  RUN_TEST(test_a_stable_run_resets_the_count);
+  RUN_TEST(test_a_command_ends_the_hold);
+  RUN_TEST(test_restore_at_boot);
+  RUN_TEST(test_retained_commands_are_ignored);
   return UNITY_END();
 }

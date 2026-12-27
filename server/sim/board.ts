@@ -9,18 +9,24 @@ export interface SimOptions {
   deadTimeMs?: number;
   reconnectMs?: number;
   log?: (line: string) => void;
+  /** What the real board would find in flash. */
+  savedSpeed?: Speed;
 }
 
 export class SimBoard {
-  /** What the relays are told to do right now. Always 0 after "power on". */
-  speed: Speed = 0;
+  /** What the relays are told to do right now. */
+  speed: Speed;
+  /** Last commanded speed: pass it to the next SimBoard to simulate a power cut. */
+  saved: Speed;
   #target: Speed = 0;
   #timer: NodeJS.Timeout | undefined;
   #client: MqttClient;
   #deadTimeMs: number;
   #log: (line: string) => void;
 
-  constructor({ url, username, password, deadTimeMs = 500, reconnectMs = 2000, log = () => {} }: SimOptions) {
+  constructor({ url, username, password, deadTimeMs = 500, reconnectMs = 2000, log = () => {}, savedSpeed = 0 }: SimOptions) {
+    // shortcut: restores at once and has no restart-loop guard; lib/fan tests cover both.
+    this.speed = this.saved = savedSpeed;
     this.#deadTimeMs = deadTimeMs;
     this.#log = log;
     this.#client = mqtt.connect(url, {
@@ -64,6 +70,7 @@ export class SimBoard {
   }
 
   #command(speed: Speed) {
+    this.saved = speed;
     if (this.#timer && speed === this.#target) return;
     if (!this.#timer && speed === this.speed) return this.#publish(TOPIC.state, String(speed));
     clearTimeout(this.#timer);
