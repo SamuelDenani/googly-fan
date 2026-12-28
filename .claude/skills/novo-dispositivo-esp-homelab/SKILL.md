@@ -28,7 +28,11 @@ Esta skill não os carrega. Leia-os antes de escrever o dispositivo novo; sem ac
 5. `docs/deploy.md` com os passos do usuário: comandos curtos e arquivos abertos no `nvim`, sem heredoc.
 6. Revise tudo você mesmo, inclusive o que o subagente entregou.
 
-Não grave a placa, não abra a serial e não suba nada no homelab sem o usuário pedir.
+Não grave a placa nem abra a serial sem o usuário pedir.
+
+O destino é o homelab (desktop, Docker Engine no WSL), nunca o Mac: painel num nó próprio da tailnet (perfil
+`tailnet`, sem porta), MQTT pela porta encaminhada com `install-lan-forward.ps1` do `homelab-ponte` (liberada
+só para o IP da placa) e IPs reservados no roteador. Veja [docs/homelab.md](../../../docs/homelab.md).
 
 ## Contrato MQTT
 

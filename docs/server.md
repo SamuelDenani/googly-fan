@@ -66,27 +66,20 @@ On the host that runs the stack, the `tailnet` Compose profile gives the panel i
 panel only). It needs `FAN_TS_AUTHKEY` in Bitwarden for the first join; the node's identity then
 stays in the `tailscale-state` volume.
 
-Without the profile, the machine's own Tailscale can serve it (`serve` is tailnet only, `funnel`
-would be public and must not be used):
-
-```sh
-tailscale serve --bg 8790
-```
-
-Then open `https://<machine>.<tailnet>.ts.net` on the phone and add it to the home screen.
+The homelab setup and the move to it are in [homelab.md](homelab.md).
 
 ## MCP
 
 Streamable HTTP, stateless, at `/mcp`. With `FAN_MCP_TOKEN` set, every `/mcp` request needs
 `Authorization: Bearer <token>`. With 32 or more characters, port 8791 also serves `/mcp` and nothing
 else (404): that port, never published on the host, is what the opt-in `tunnel` service exposes.
-From claude.ai: [deploy.md](deploy.md), part C. On the LAN, without a token:
+From claude.ai: [deploy.md](deploy.md), part C. From the tailnet, on the homelab, with the token when one is set:
 
 ```sh
-claude mcp add --transport http googly-fan http://<machine>:8790/mcp
+claude mcp add --transport http googly-fan https://fan.<tailnet>.ts.net/mcp
 ```
 
-`<machine>` must pass the host check below (an IP, `*.local`, `*.ts.net` or `ALLOWED_HOSTS`).
+A host name must pass the check below (an IP, `*.local`, `*.ts.net` or `ALLOWED_HOSTS`).
 
 ## Security
 
