@@ -12,7 +12,7 @@ Settings* config = nullptr;
 void (*changed)() = nullptr;
 bool routed = false;
 bool running = false;
-bool connected = false;
+String (*linkStatus)() = nullptr;
 
 String escape(const char* text) {
   String out(text);
@@ -38,9 +38,9 @@ void sendPage(int code, const char* message) {
       "</style><h1>Servidor MQTT</h1><p><b>");
   page += message;
   page += F("</b></p><p>Situação: ");
-  page += connected ? F("conectada ao servidor.") : F("sem conexão com o servidor.");
+  page += escape(linkStatus().c_str());
   page += F(" <a href=/>Atualizar</a></p><form method=post action=/>"
-            "<label>Endereço (IP)<input name=host required maxlength=64 value=\"");
+            "<label>Endereço (IP ou nome .local)<input name=host required maxlength=64 value=\"");
   page += escape(config->host);
   page += F("\"></label><label>Porta<input name=port type=number min=1 max=65535 required value=");
   page += config->port;
@@ -83,16 +83,16 @@ void handleSave() {
   config->port = port;
   saveSettings(*config);
   changed();
-  connected = false;
   sendPage(200, "Salvo. Reconectando; atualize em alguns segundos.");
 }
 
 }  // namespace
 
-void webStart(Settings& settings, void (*onSave)()) {
+void webStart(Settings& settings, void (*onSave)(), String (*status)()) {
   if (running || strlen(settings.otaPass) < kMinOtaPassword) return;
   config = &settings;
   changed = onSave;
+  linkStatus = status;
   if (!routed) {
     server.on("/", HTTP_GET, handlePage);
     server.on("/", HTTP_POST, handleSave);
@@ -109,8 +109,6 @@ void webStop() {
   running = false;
 }
 
-void webLoop(bool mqttConnected) {
-  if (!running) return;
-  connected = mqttConnected;
-  server.handleClient();
+void webLoop() {
+  if (running) server.handleClient();
 }

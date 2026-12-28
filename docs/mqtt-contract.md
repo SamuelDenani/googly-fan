@@ -31,6 +31,11 @@ Payloads are plain ASCII, exactly one of the listed values: no spaces, no newlin
   engaged first, so `state` already carries it.
 - Last will: `offline` on `availability`, retained. Keepalive 15 s, so a dead board is reported in ~25 s.
 - The physical button and switch work with no Wi-Fi and no broker.
+- Never stops trying to connect, and keeps the current speed meanwhile: no relay moves and nothing is
+  written to flash because of an outage. It retries 5 s after a failure, doubling up to 60 s, and
+  gives each attempt 20 s, so a broker that comes back is found within about 80 s. A Wi-Fi that comes
+  back is used at once.
+- The broker may be saved as an IP or as a name, looked up again on every attempt.
 - Latching switch on D5: closing it requests `1`, opening it requests `0`. Only a change of
   position counts (not the position at power-up); in between, the app, MCP and button decide, so
   the switch position may disagree with the speed.

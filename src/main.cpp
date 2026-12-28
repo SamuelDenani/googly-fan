@@ -5,7 +5,10 @@
 #include <AsyncMqttClient.h>
 #include <ESP8266WiFi.h>
 #include <LittleFS.h>
+#include <lwip/dns.h>
+#include <lwip/priv/tcp_priv.h>
 
+#include "broker_link.h"
 #include "fan.h"
 #include "portal.h"
 #include "settings.h"
@@ -22,7 +25,6 @@ constexpr char kDeviceId[] = "fan";
 constexpr char kTopicSet[] = "home/fan/speed/set";
 constexpr char kTopicState[] = "home/fan/speed/state";
 constexpr char kTopicAvailability[] = "home/fan/availability";
-constexpr uint32_t kMqttRetryMs = 5000;
 constexpr uint32_t kWifiLogMs = 30000;
 // Saved speed and boot count. In the filesystem, not in EEPROM: that rewrites the whole
 // sector that holds the broker settings.
@@ -34,16 +36,21 @@ fan::Controller controller;
 fan::Button button;
 fan::Switch latch;
 fan::Memory memory;
+fan::BrokerLink broker;
 AsyncMqttClient mqtt;
 
-// Written by the MQTT callbacks, consumed by loop().
+// Written by the network callbacks, consumed by loop().
 int pendingSpeed = -1;
-bool justConnected = false;
+bool mqttClosed = false;
+bool lookupDone = false;
+uint32_t lookupAddress = 0;  // 0: not found
 
+uintptr_t lookupId = 0;  // an answer to an older lookup is ignored
+uint16_t connectPort = 0;
+bool subscribePending = false;
 bool announceOnline = false;
 bool stateDirty = false;
 bool otaStarted = false;
-uint32_t lastMqttAttemptMs = 0;
 bool wifiWasUp = false;
 uint32_t lastWifiLogMs = 0;
 
@@ -92,50 +99,138 @@ void onMessage(char* topic, char* payload, AsyncMqttClientMessageProperties prop
   if (speed >= 0) pendingSpeed = speed;
 }
 
-void applyBroker() {
-  mqtt.setServer(settings.host, settings.port);
-  mqtt.setCredentials(settings.user, settings.pass);
+void onLookup(const char*, const ip_addr_t* address, void* id) {
+  if (reinterpret_cast<uintptr_t>(id) != lookupId) return;
+  lookupAddress = address ? static_cast<uint32_t>(IPAddress(address)) : 0;
+  lookupDone = true;
+}
+
+// Does not wait: the result arrives in lookupDone. Names ending in .local are asked over
+// multicast, any other name to the router's DNS.
+void lookUpBroker() {
+  ++lookupId;
+  lookupDone = true;
+  lookupAddress = 0;
+  IPAddress literal;
+  if (literal.fromString(settings.host)) {
+    lookupAddress = static_cast<uint32_t>(literal);
+    return;
+  }
+  ip_addr_t address;
+  const err_t err =
+      dns_gethostbyname(settings.host, &address, onLookup, reinterpret_cast<void*>(lookupId));
+  if (err == ERR_OK) lookupAddress = static_cast<uint32_t>(IPAddress(address));
+  if (err == ERR_INPROGRESS) lookupDone = false;
+}
+
+void connectBroker() {
+  connectPort = settings.port;
+  mqtt.setServer(IPAddress(broker.address()), connectPort);
+  mqtt.connect();
+}
+
+// Leaves nothing open towards the broker. The library cannot cancel an attempt: its
+// disconnect() only works once a session exists, so the socket is aborted underneath it.
+// Two attempts open at once would corrupt each other (docs/decisions.md).
+void dropConnection() {
+  ++lookupId;
+  lookupDone = false;
+  mqtt.disconnect(true);
+  for (tcp_pcb* pcb = tcp_active_pcbs; pcb != nullptr;) {
+    if (pcb->remote_port == connectPort &&
+        static_cast<uint32_t>(IPAddress(pcb->remote_ip)) == broker.address()) {
+      tcp_abort(pcb);
+      pcb = tcp_active_pcbs;  // the list changed
+    } else {
+      pcb = pcb->next;
+    }
+  }
+  mqttClosed = false;  // the callback ran because of us
+}
+
+// Shown on the web page.
+String linkStatus() {
+  using Failure = fan::BrokerLink::Failure;
+  const String ip =
+      broker.address() ? IPAddress(broker.address()).toString() : String(settings.host);
+  if (broker.inSession()) return "conectada ao servidor em " + ip + ".";
+  switch (broker.failure()) {
+    case Failure::kNameNotFound:
+      return String("sem conexão, ninguém na rede respondeu pelo nome ") + settings.host + ".";
+    case Failure::kNoAnswer:
+      return "sem conexão, " + ip + " não respondeu.";
+    case Failure::kRefused:
+      return "sem conexão, " + ip + " recusou ou encerrou a conexão.";
+    case Failure::kNone:
+      break;
+  }
+  return "tentando conectar.";
 }
 
 // Saved on the web page: reconnect in place, so the fan keeps running.
 void onBrokerChanged() {
-  mqtt.disconnect(true);
-  applyBroker();
-  lastMqttAttemptMs = millis();
+  dropConnection();
+  broker.restart();
+  mqtt.setCredentials(settings.user, settings.pass);
   Serial.printf("config: servidor agora é %s:%u, usuário %s\n", settings.host, settings.port,
                 settings.user);
 }
 
 void setupMqtt() {
-  applyBroker();
+  mqtt.setCredentials(settings.user, settings.pass);
   mqtt.setClientId(kDeviceId);
   mqtt.setKeepAlive(15);
   mqtt.setCleanSession(true);
   mqtt.setWill(kTopicAvailability, 1, true, "offline");
-  mqtt.onConnect([](bool) {
-    justConnected = true;
-    Serial.println("mqtt: conectado");
-  });
-  // The library gives no reason: a refused login and an unreachable host look the same.
-  mqtt.onDisconnect([](AsyncMqttClientDisconnectReason) {
-    Serial.printf("mqtt: sem sessão com %s:%u (servidor inalcançável, ou usuário/senha recusados)\n",
-                  settings.host, settings.port);
-  });
+  mqtt.onDisconnect([](AsyncMqttClientDisconnectReason) { mqttClosed = true; });
   mqtt.onMessage(onMessage);
 }
 
 void mqttLoop(uint32_t now) {
-  if (!mqtt.connected()) {
-    if (WiFi.status() == WL_CONNECTED && settings.host[0] != '\0' &&
-        now - lastMqttAttemptMs >= kMqttRetryMs) {
-      lastMqttAttemptMs = now;
-      mqtt.connect();  // asynchronous: never blocks the button
-    }
-    return;
+  // The second half covers a session dropped on purpose, before the portal opened.
+  if (mqttClosed || (broker.inSession() && !mqtt.connected())) {
+    mqttClosed = false;
+    broker.closed(now);
+    // The library gives no reason: a refused login and an unreachable host look the same.
+    Serial.printf("mqtt: %s (se for recusa, confira usuário e senha)\n", linkStatus().c_str());
+  } else if (mqtt.connected() && !broker.inSession()) {
+    broker.accepted(now);
+    subscribePending = true;
+    Serial.printf("mqtt: %s\n", linkStatus().c_str());
   }
+  if (lookupDone) {
+    lookupDone = false;
+    broker.lookedUp(lookupAddress, now);
+    if (lookupAddress == 0 && broker.failure() == fan::BrokerLink::Failure::kNameNotFound) {
+      Serial.printf("mqtt: %s\n", linkStatus().c_str());
+    }
+  }
+
+  // Nothing below waits for the network, so the button, the switch and the page keep working.
+  switch (broker.update(WiFi.status() == WL_CONNECTED, settings.host[0] != '\0', now)) {
+    case fan::BrokerLink::Action::kLookUp:
+      lookUpBroker();
+      break;
+    case fan::BrokerLink::Action::kConnect:
+      connectBroker();
+      break;
+    case fan::BrokerLink::Action::kAbort:
+      dropConnection();
+      Serial.printf("mqtt: %s\n", linkStatus().c_str());
+      break;
+    case fan::BrokerLink::Action::kResetWifi:
+      Serial.println("wifi: sem resposta há muito tempo, reconectando");
+      WiFi.disconnect(false, false);  // the second false keeps the saved network
+      WiFi.begin();
+      break;
+    case fan::BrokerLink::Action::kNone:
+      break;
+  }
+  if (!broker.inSession()) return;
+
   // Waits out the dead time, so "online" never goes out before the restored speed.
-  if (justConnected && !controller.settling()) {
-    justConnected = false;
+  if (subscribePending && !controller.settling()) {
+    subscribePending = false;
     mqtt.subscribe(kTopicSet, 1);
     stateDirty = announceOnline = true;
   }
@@ -168,8 +263,8 @@ void wifiLoop(uint32_t now) {
     lastWifiLogMs = now;
     Serial.println("wifi: sem conexão");
   }
-  if (up) webStart(settings, onBrokerChanged);
-  webLoop(mqtt.connected());
+  if (up) webStart(settings, onBrokerChanged, linkStatus);
+  webLoop();
 }
 
 void otaLoop() {
@@ -242,13 +337,14 @@ void loop() {
   saveMemory();
 
   if (press == fan::Press::kHold && !portalActive()) {
-    mqtt.disconnect(true);
+    dropConnection();
     webStop();  // the portal needs port 80
     openPortal(settings);
   }
   // Blinks while the portal is open: otherwise nothing shows the hold worked.
   digitalWrite(LED_BUILTIN, portalActive() && now / 250 % 2 ? LOW : HIGH);
   if (portalActive()) {
+    broker.hold(now);
     portalLoop();
   } else {
     wifiLoop(now);
