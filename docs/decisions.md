@@ -46,12 +46,49 @@
 - The settings page is plain HTTP: a new MQTT password typed there crosses the LAN in clear text.
 - A slow or broken request to that page can stall the loop (button, switch) for a few seconds.
 - The MQTT library does not report why a session failed; the broker log does.
-- If the old broker address was unreachable, moving to the new one can take a minute or two.
+- Another device on the broker's port that talks something other than MQTT can crash the MQTT
+  library (it uses a packet object it never created). The board restarts, and the restart guard
+  leaves the fan off if that repeats. A refusal, silence, or another MQTT broker are all handled.
 - While the portal is connecting to the Wi-Fi just typed (up to 15 s), the button does not respond.
 - WiFiManager's own labels (Configure WiFi, Save, Exit) are in English.
 - With Wi-Fi already connected, the portal page is also reachable from the LAN during its 5 minutes.
-- The broker address should be an IP; `.local` names are not resolved by the board.
+- With an IP saved, a broker that moves to another address is not found: save a name, or reserve the IP.
+- The last good address is kept in RAM only: after a restart the name has to resolve.
+- Not proven on the real board yet: `.local` lookups, giving up a hung attempt, the Wi-Fi reset.
 - MQTT has no TLS: passwords cross the LAN in clear text.
+
+## Reconnection
+
+What happened on 2026-12-28: the router handed out new addresses. The server moved from `.9` to `.10`,
+the board kept trying `.9`, now another device, and never gave up nor got anywhere.
+
+- **The broker can be a name, looked up on every attempt.** `.local` names go out as multicast DNS,
+  which the ESP8266 core's lwIP already does without blocking; other names go to the router's DNS.
+  It fits both homes of the server: macOS answers for its own `.local` name, and on the desktop it is
+  Windows, not WSL, that has to answer for its computer name, the same machine that forwards the port.
+  Where Windows does not answer, a reserved IP in the same field works as before. Not chosen: a
+  service announced by the server (cannot leave WSL's NAT) and scanning the network for the port (the
+  board would offer its MQTT password to every device).
+- **If the name is not found, the last address that had a session is tried.** A name that does
+  resolve always wins, so an old address is not used by mistake.
+- **One attempt at a time, given up after 20 s.** Before, `connect()` ran every 5 s regardless:
+  - a device that accepts the connection and stays silent left the library waiting forever: it has no
+    timeout before the session exists, and its `connect()` and `disconnect()` both do nothing in that
+    state. Not even saving another address on the page got it out;
+  - an address that answers nothing piled up attempts for minutes, and one of them failing later
+    knocked down a newer connection that was fine.
+
+  The library cannot cancel an attempt, so `dropConnection()` aborts its socket in lwIP
+  (`tcp_active_pcbs`), which the library sees as an ordinary dropped connection.
+- **Waits double from 5 s to 60 s**, and start over when the Wi-Fi returns or new settings are saved.
+- **Wi-Fi: the SDK keeps retrying by itself; we only step in if it seems stuck.** Down for 1 min, then
+  every 2, 4, up to 10 min: disconnect and join again. Same if the Wi-Fi says it is up but nothing
+  has answered for 10 min, then every 20, up to 60 min. With the server's computer switched off that
+  makes the settings page blink out for a few seconds at most once an hour.
+- **Never a restart.** It would make the fan click and stop, count for the restart guard, and forget
+  the last good address. Everything above does its job without one.
+- **`lib/link` only decides; `main.cpp` does.** It cannot reach the relays, and the tests run days of
+  outage in it against a simulated network.
 
 ## Remote MCP
 

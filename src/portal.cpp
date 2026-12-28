@@ -19,7 +19,7 @@ struct Portal {
   WiFiManagerParameter host, port, user, pass, ota;
 
   explicit Portal(const Settings& s)
-      : host("host", "Servidor MQTT (IP)", s.host, sizeof(s.host) - 1),
+      : host("host", "Servidor MQTT (IP ou nome .local)", s.host, sizeof(s.host) - 1),
         port("port", "Porta MQTT", (snprintf(portText, sizeof(portText), "%u", s.port), portText), 5),
         user("user", "Usuário MQTT", s.user, sizeof(s.user) - 1),
         // Passwords are never prefilled: empty keeps the stored one.

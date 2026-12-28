@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   firmware:
-    name: Firmware native tests
+    name: Firmware build and native tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -19,6 +19,7 @@ jobs:
           python-version: '3.13'
       - run: pip install platformio==6.2.0
       - run: pio test -e native
+      - run: pio run -e nodemcuv2
 
   server:
     name: Server typecheck and tests
