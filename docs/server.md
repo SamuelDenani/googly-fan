@@ -63,8 +63,8 @@ HTTPS, which comes from Tailscale.
 
 On the host that runs the stack, the `tailnet` Compose profile gives the panel its own node,
 `https://fan.<tailnet>.ts.net`, with no port (`deploy/tailscale/serve.json` publishes 443 to the
-panel only). It needs `FAN_TS_AUTHKEY` in Bitwarden for the first join; the node's identity then
-stays in the `tailscale-state` volume.
+panel only). The first `up.sh` shows a login link (`deploy/tailnet-login.sh`), so there
+is no auth key; the node's identity then stays in the `tailscale-state` volume.
 
 The homelab setup and the move to it are in [homelab.md](homelab.md).
 
