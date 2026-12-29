@@ -7,9 +7,11 @@
 #include <LittleFS.h>
 #include <lwip/dns.h>
 #include <lwip/priv/tcp_priv.h>
+#include <lwip/udp.h>
 
 #include "broker_link.h"
 #include "fan.h"
+#include "mdns.h"
 #include "portal.h"
 #include "settings.h"
 #include "web.h"
@@ -26,6 +28,7 @@ constexpr char kTopicSet[] = "home/fan/speed/set";
 constexpr char kTopicState[] = "home/fan/speed/state";
 constexpr char kTopicAvailability[] = "home/fan/availability";
 constexpr uint32_t kWifiLogMs = 30000;
+constexpr uint8_t kMdnsAsks = 3;  // waits 1, 2 and 4 s for the answer
 // Saved speed and boot count. In the filesystem, not in EEPROM: that rewrites the whole
 // sector that holds the broker settings.
 constexpr char kResumeFile[] = "/resume";
@@ -46,6 +49,10 @@ bool lookupDone = false;
 uint32_t lookupAddress = 0;  // 0: not found
 
 uintptr_t lookupId = 0;  // an answer to an older lookup is ignored
+uint8_t mdnsAsks = 0;       // questions sent in this lookup; 0: none waiting
+uint32_t mdnsAskedMs = 0;
+udp_recv_fn mdnsResponder = nullptr;  // who the port 5353 packets belong to
+void* mdnsResponderArg = nullptr;
 uint16_t connectPort = 0;
 bool subscribePending = false;
 bool announceOnline = false;
@@ -105,9 +112,48 @@ void onLookup(const char*, const ip_addr_t* address, void* id) {
   lookupDone = true;
 }
 
+// Reads the packet, then hands it on untouched to the responder that keeps fan.local working.
+void onMdnsPacket(void*, udp_pcb* pcb, pbuf* packet, const ip_addr_t* from, u16_t port) {
+  if (mdnsAsks > 0) {
+    static uint8_t data[512];
+    const size_t len = pbuf_copy_partial(packet, data, sizeof(data), 0);
+    const uint32_t address = fan::mdnsAddress(data, len, settings.host, WiFi.localIP().v4(),
+                                              WiFi.subnetMask().v4());
+    if (address != 0) {
+      mdnsAsks = 0;
+      lookupAddress = address;
+      lookupDone = true;
+    }
+  }
+  mdnsResponder(mdnsResponderArg, pcb, packet, from, port);
+}
+
+// Asks for the broker's .local name from port 5353, the only one Windows answers to
+// (docs/decisions.md). ArduinoOTA's responder owns that port, so its socket is shared.
+// False if the name is not a .local one or the responder is not running (no OTA password).
+bool askMdns() {
+  uint8_t question[96];
+  const size_t size = fan::mdnsQuestion(settings.host, question, sizeof(question));
+  udp_pcb* pcb = udp_pcbs;
+  while (pcb != nullptr && pcb->local_port != fan::kMdnsPort) pcb = pcb->next;
+  if (size == 0 || pcb == nullptr || pcb->recv == nullptr) return false;
+  if (pcb->recv != onMdnsPacket) {  // first time, or the responder opened a new socket
+    mdnsResponder = pcb->recv;
+    mdnsResponderArg = pcb->recv_arg;
+    udp_recv(pcb, onMdnsPacket, nullptr);
+  }
+  pbuf* packet = pbuf_alloc(PBUF_TRANSPORT, size, PBUF_RAM);
+  if (packet == nullptr) return false;
+  pbuf_take(packet, question, size);
+  const IPAddress group(224, 0, 0, 251);
+  udp_sendto(pcb, packet, group, fan::kMdnsPort);
+  pbuf_free(packet);
+  return true;
+}
+
 // Does not wait: the result arrives in lookupDone. Names ending in .local are asked over
 // multicast, any other name to the router's DNS.
-void lookUpBroker() {
+void lookUpBroker(uint32_t now) {
   ++lookupId;
   lookupDone = true;
   lookupAddress = 0;
@@ -116,11 +162,30 @@ void lookUpBroker() {
     lookupAddress = static_cast<uint32_t>(literal);
     return;
   }
+  if (askMdns()) {
+    lookupDone = false;
+    mdnsAsks = 1;
+    mdnsAskedMs = now;
+    return;
+  }
   ip_addr_t address;
   const err_t err =
       dns_gethostbyname(settings.host, &address, onLookup, reinterpret_cast<void*>(lookupId));
   if (err == ERR_OK) lookupAddress = static_cast<uint32_t>(IPAddress(address));
   if (err == ERR_INPROGRESS) lookupDone = false;
+}
+
+// Asks again, then gives up.
+void mdnsLoop(uint32_t now) {
+  if (mdnsAsks == 0 || now - mdnsAskedMs < 1000u << (mdnsAsks - 1)) return;
+  if (mdnsAsks < kMdnsAsks && askMdns()) {
+    ++mdnsAsks;
+    mdnsAskedMs = now;
+    return;
+  }
+  mdnsAsks = 0;
+  lookupAddress = 0;
+  lookupDone = true;
 }
 
 void connectBroker() {
@@ -135,6 +200,7 @@ void connectBroker() {
 void dropConnection() {
   ++lookupId;
   lookupDone = false;
+  mdnsAsks = 0;
   mqtt.disconnect(true);
   for (tcp_pcb* pcb = tcp_active_pcbs; pcb != nullptr;) {
     if (pcb->remote_port == connectPort &&
@@ -198,6 +264,7 @@ void mqttLoop(uint32_t now) {
     subscribePending = true;
     Serial.printf("mqtt: %s\n", linkStatus().c_str());
   }
+  mdnsLoop(now);
   if (lookupDone) {
     lookupDone = false;
     broker.lookedUp(lookupAddress, now);
@@ -209,7 +276,7 @@ void mqttLoop(uint32_t now) {
   // Nothing below waits for the network, so the button, the switch and the page keep working.
   switch (broker.update(WiFi.status() == WL_CONNECTED, settings.host[0] != '\0', now)) {
     case fan::BrokerLink::Action::kLookUp:
-      lookUpBroker();
+      lookUpBroker(now);
       break;
     case fan::BrokerLink::Action::kConnect:
       connectBroker();
@@ -348,7 +415,7 @@ void loop() {
     portalLoop();
   } else {
     wifiLoop(now);
+    otaLoop();  // first: its responder also carries the broker's .local lookup
     mqttLoop(now);
-    otaLoop();
   }
 }
