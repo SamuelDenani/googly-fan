@@ -134,6 +134,9 @@ quando o servidor novo já responde com a placa nele.
 2. Em `http://fan.local/` (usuário `admin`, senha `FAN_OTA_PASSWORD`), volte o *Endereço* para o IP atual do Mac
    (`ipconfig getifaddr en0`).
 
+3. Se o problema for o firmware novo, regrave o de antes, também por Wi-Fi: `git checkout 99f642b`, o `pio run` do B2 e
+   `git checkout main`.
+
 Não há dado para migrar.
 
 ## D. Queda de luz: o que esperar
