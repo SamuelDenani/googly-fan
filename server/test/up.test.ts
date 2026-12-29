@@ -13,7 +13,7 @@ after(() => rmSync(root, { recursive: true, force: true }));
 
 const tools = join(root, 'tools');
 mkdirSync(tools);
-for (const name of ['bash', 'sh', 'sed', 'grep', 'head', 'tail', 'tr', 'dirname', 'id']) {
+for (const name of ['bash', 'sh', 'sed', 'grep', 'head', 'tail', 'tr', 'dirname', 'id', 'env', 'sleep']) {
   symlinkSync(execFileSync('/bin/sh', ['-c', `command -v ${name}`]).toString().trim(), join(tools, name));
 }
 
@@ -22,7 +22,12 @@ const fakes = {
   uname: 'echo "$FAKE_OS"',
   docker: `case "$1" in
   ps) [ -z "$FAKE_TUNNEL_HERE" ] || echo abc123 ;;
-  compose) echo "PROFILES=$COMPOSE_PROFILES" >> "$LOG" ;;
+  compose)
+    case "$2" in
+      up) echo "PROFILES=$COMPOSE_PROFILES" >> "$LOG" ;;
+      exec) if [ -f "$LOG.joined" ]; then echo "$FAKE_NODE_AFTER"; else echo "$FAKE_NODE"; fi ;;
+      run) [ -z "$FAKE_REFUSED" ] || exit 1; echo > "$LOG.joined" ;;
+    esac ;;
 esac`,
   bws: `while [ "$1" != -- ]; do shift; done
 shift
@@ -45,7 +50,9 @@ function up(options: { os?: string; dotenv?: string; args?: string[]; env?: Reco
     writeFileSync(join(bin, name), `#!/bin/sh\necho "${name} $*" >> "$LOG"\n${body}\n`);
     chmodSync(join(bin, name), 0o755);
   }
-  copyFileSync(join(import.meta.dirname, '../../deploy/up.sh'), join(dir, 'up.sh'));
+  for (const script of ['up.sh', 'tailnet-login.sh']) {
+    copyFileSync(join(import.meta.dirname, '../../deploy', script), join(dir, script));
+  }
   if (options.dotenv !== undefined) writeFileSync(join(dir, '.env'), options.dotenv);
   const run = spawnSync(join(tools, 'bash'), [join(dir, 'up.sh'), ...(options.args ?? [])], {
     env: {
@@ -56,6 +63,10 @@ function up(options: { os?: string; dotenv?: string; args?: string[]; env?: Reco
       FAKE_CRED: '1',
       FAKE_HTTP: '530',
       FAKE_TUNNEL_HERE: '',
+      FAKE_NODE: '',
+      FAKE_NODE_AFTER: '',
+      FAKE_REFUSED: '',
+      POLL_SECONDS: '0',
       ...options.env,
     },
     input: '',
@@ -104,7 +115,7 @@ test('Linux without the stored token: asks, and saves nothing', () => {
 
 test('a secret in .env: refuses with the name, never the value', () => {
   const names = ['MQTT_PASSWORD_SERVER', 'MQTT_PASSWORD_FAN', 'FAN_MCP_TOKEN', 'FAN_TUNNEL_TOKEN',
-    'FAN_TS_AUTHKEY', 'FAN_OTA_PASSWORD', 'BWS_ACCESS_TOKEN'];
+    'FAN_OTA_PASSWORD', 'BWS_ACCESS_TOKEN'];
   const lines = names.flatMap((name) => [`${name}=s3cr3t`, `export ${name} = s3cr3t`, `\uFEFF${name}: s3cr3t`]);
   for (const line of lines) {
     const run = up({ dotenv: `${host}${line}\n` });
@@ -130,10 +141,35 @@ test('tunnel: refuses while another copy answers, unless forced or already runni
   assert.doesNotMatch(off.calls, /^curl/m);
 });
 
-test('tailnet without an auth key warns and still starts', () => {
-  const run = up({ dotenv: 'BWS_PROJECT_ID=proj-1\nCOMPOSE_PROFILES=tailnet\n', env: { FAN_TS_AUTHKEY: 'left-over' } });
-  assert.match(run.output, /warning: no FAN_TS_AUTHKEY/);
-  assert.ok(run.started);
+const tailnet = 'BWS_PROJECT_ID=proj-1\nCOMPOSE_PROFILES=tailnet\n';
+const node = (state: string, name = '') => `{ "BackendState": "${state}", "Self": { "DNSName": "${name}" } }`;
+
+test('tailnet: a node already in is left alone', () => {
+  const run = up({ dotenv: tailnet, env: { FAKE_NODE: node('Running', 'fan.example.ts.net.') } });
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.output, /ok: fan is in the tailnet/);
+  assert.doesNotMatch(run.calls, /^docker compose (stop|run)/m);
+  assert.doesNotMatch(up({ dotenv: host }).calls, /tailscale/);
+});
+
+test('tailnet: a new node joins by link, after the stack is up and with the service stopped', () => {
+  const run = up({ dotenv: tailnet, env: { FAKE_NODE: node('NeedsLogin'), FAKE_NODE_AFTER: node('Running', 'fan.example.ts.net.') } });
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.output, /press Connect[^]*ok: fan is in the tailnet[^]*Disable key expiry/);
+  const at = (call: string) => run.calls.indexOf(`docker compose ${call}`);
+  const order = [at('up -d --build'), at('stop tailscale'), at('run --rm'), at('start tailscale')];
+  assert.ok(order[0]! >= 0);
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  assert.doesNotMatch(run.calls, /auth-?key/i);
+});
+
+test('tailnet: a link not used, or a taken name, fails and leaves the service running', () => {
+  const unused = up({ dotenv: tailnet, env: { FAKE_NODE: node('NeedsLogin'), FAKE_REFUSED: '1' } });
+  assert.notEqual(unused.status, 0);
+  assert.match(unused.calls, /compose start tailscale\n(?![^]*compose)/);
+  const taken = up({ dotenv: tailnet, env: { FAKE_NODE: node('Running', 'fan-1.example.ts.net.') } });
+  assert.equal(taken.status, 1);
+  assert.match(taken.output, /joined as 'fan-1'/);
 });
 
 test('macOS without .env behaves as before: Keychain, then a prompt', () => {
