@@ -34,9 +34,10 @@ A placa guarda o IP do broker, por isso o desktop e a placa têm IP reservado no
    Não pede senha. Deve dizer `ok: ponte-wsl-keepalive is registered, runs with nobody logged on and is holding
    Ubuntu-24.04 now.` Só o teste B prova que o WSL sobe num boot sem login.
 5. **Você, no roteador** (a placa e o firewall dependem de IP fixo): reserve o IP atual do desktop (a placa de
-   rede *Ethernet* do Windows) e o da placa. Em 28/12 eram `192.168.15.5` e `192.168.15.13`.
+   rede *Ethernet* do Windows) e o da placa. Em 29/12 eram `192.168.15.5` e `192.168.15.3`; o da placa já mudou
+   três vezes, confira antes no Mac: `ping -c1 fan.local`.
 6. **Você, no PowerShell como administrador** (abre a 1883 só para a placa; no teste B, também para o Mac):
-   `powershell -ExecutionPolicy Bypass -File \\wsl$\Ubuntu-24.04\home\samuel\code\homelab-ponte\scripts\desktop\install-lan-forward.ps1 -Port 1883 -AllowFrom "<IP da placa>,<IP do Mac>"`.
+   `powershell -ExecutionPolicy Bypass -File \\wsl$\Ubuntu-24.04\home\samuel\code\homelab-ponte\scripts\desktop\install-lan-forward.ps1 -Port 1883 -AllowFrom "192.168.15.3"`.
    Deve dizer `Task lan-forward-1883 registered and started`.
 
 ## B. Teste do boot sem login ([#5](https://github.com/SamuelDenani/googly-fan/issues/5))
@@ -54,42 +55,58 @@ Um Mosquitto sem nenhum usuário responde "not authorised": prova o caminho inte
 
 ## C. Virada ([#9](https://github.com/SamuelDenani/googly-fan/issues/9))
 
-O ventilador não para. O MCP fica fora do passo 5 ao 7.
+O ventilador não para. O túnel do Mac só sai quando o servidor novo já responde com a placa nele.
+
+Já feito em 29/12: clone em `~/code/googly-fan` no WSL, `deploy/.env` sem segredo (projeto, perfil `tailnet`,
+`WEB_BIND=127.0.0.1`) e imagens baixadas e construídas.
 
 1. **Você, Bitwarden** (o desktop lê os segredos): em *Machine accounts* → a conta do desktop → *Projects*,
-   dê *Can read* no projeto do ventilador. Deve aparecer o projeto na lista da conta.
+   dê *Can read* no projeto `googly-fan`. Deve aparecer o projeto na lista da conta.
 2. **Você, Tailscale** (o nó `fan` entra com ela): *Settings* → *Keys* → *Generate auth key*, sem *Reusable* e
-   sem *Ephemeral*. Guarde no projeto do ventilador como `FAN_TS_AUTHKEY`.
-3. **Sessão:** no WSL, `gh repo clone SamuelDenani/googly-fan ~/code/googly-fan`, criar `deploy/.env` com
-   `BWS_PROJECT_ID=<id do projeto>`, `COMPOSE_PROFILES=tailnet`, `WEB_BIND=127.0.0.1` (nada disso é segredo).
-   **Você**, para digitar a senha do `sudo`: `ssh -t samuel@windowsmuel-1 'cd ~/code/googly-fan/deploy && ./up.sh'`.
-   Deve abrir `https://fan.<tailnet>.ts.net` dizendo que a placa está offline.
-4. **Você, Tailscale** (senão o nó cai em meses): *Machines* → `fan` → `...` → *Disable key expiry*.
-5. **Sessão:** no Mac, `docker compose -f ~/Code/googly-fan/deploy/compose.yaml --profile tunnel stop tunnel`.
-   O `POST` em `/mcp` público deixa de dar 401.
-6. **Sessão, com o seu ok na hora:** troca o broker na placa. A senha vem do Bitwarden e não passa por
-   linha de comando nem log:
+   sem *Ephemeral*. Guarde no projeto `googly-fan` do Bitwarden como `FAN_TS_AUTHKEY`.
+3. **Você, no Mac** (tira o Mosquitto de teste e sobe o broker de verdade; pede a senha do `sudo`):
 
    ```bash
-   BWS_ACCESS_TOKEN=$(security find-generic-password -s googly-fan-bws -w) bws run --project-id <id> -- 'printf "user = \"admin:%s\"\n" "$FAN_OTA_PASSWORD" | curl -s -K - --digest -d host=<IP do desktop> -d port=1883 -d user=fan -d pass= http://fan.local/'
+   ssh -t samuel@windowsmuel-1 'docker rm -f lan-probe; cd ~/code/googly-fan/deploy && ./up.sh'
    ```
 
-   De reserva, **você**: `http://fan.local/`, usuário `admin`, senha OTA; troque só o *Endereço* e salve.
-   O painel novo mostra "Ao vivo" em até 2 min.
-7. **Sessão:** no `.env` do desktop, `COMPOSE_PROFILES=tailnet,tunnel`; **você**, o mesmo `ssh -t` do passo 3.
-   `/mcp` sem token dá 401 e a raiz dá 404.
-8. **Você:** troque a velocidade no painel novo e peça o estado pelo chat. Os dois batem com o ventilador.
-9. **Sessão:** no Mac, `docker compose -f ~/Code/googly-fan/deploy/compose.yaml --profile tunnel down` e
-   `tailscale serve --https=8790 off`. O clone e o token do Chaveiro ficam até a #11 passar.
-10. **Você:** instale o PWA de novo (o endereço mudou). Se o Brave só criar atalho, use o Chrome.
+   Sem aviso de `FAN_TS_AUTHKEY`, e `https://fan.<tailnet>.ts.net` abre dizendo que a placa está offline.
+4. **Você, Tailscale** (senão o nó cai em meses): *Machines* → `fan` → `...` → *Disable key expiry*.
+5. **Você**, em `http://fan.local/` (usuário `admin`, senha `FAN_OTA_PASSWORD`): troque só o *Endereço* para
+   `192.168.15.5`, deixe a senha MQTT vazia e salve. O painel novo mostra "Ao vivo" em até 2 min.
+6. **Você, no Mac, só com o painel novo "Ao vivo"** (passa o túnel; se algo falhar, religa o do Mac):
+
+   ```bash
+   ssh samuel@windowsmuel-1 'curl -fsS http://127.0.0.1:8790/healthz' && docker stop googly-fan-tunnel-1 && ssh -t samuel@windowsmuel-1 'cd ~/code/googly-fan/deploy && sed -i "s/=tailnet\$/=tailnet,tunnel/" .env && ./up.sh' || docker start googly-fan-tunnel-1
+   ```
+
+   Depois, deve responder `401` e `404`:
+
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' -X POST https://fan.samueldenani.com/mcp; curl -s -o /dev/null -w '%{http_code}\n' https://fan.samueldenani.com/
+   ```
+
+7. **Você:** troque a velocidade no painel novo e peça o estado pelo chat. Os dois batem com o ventilador.
+8. **Você, no Mac** (para sem apagar, para a volta ser um `docker start`):
+
+   ```bash
+   docker compose -f ~/Code/googly-fan/deploy/compose.yaml --profile tunnel stop && tailscale serve --https=8790 off
+   ```
+
+9. **Você:** instale o PWA de novo (o endereço mudou). Se o Brave só criar atalho, use o Chrome.
 
 ### Volta atrás
 
-1. **Sessão:** no desktop, `docker compose -f ~/code/googly-fan/deploy/compose.yaml --profile tunnel stop tunnel`.
-2. **Sessão:** no Mac, `env COMPOSE_PROFILES=tunnel ~/Code/googly-fan/deploy/up.sh`.
-3. **Você:** em `http://fan.local/`, volte o *Endereço* para o IP atual do Mac (`ipconfig getifaddr en0`).
+1. **No Mac:**
 
-Não há dado para migrar.
+   ```bash
+   ssh samuel@windowsmuel-1 'docker compose -f ~/code/googly-fan/deploy/compose.yaml --profile tunnel stop tunnel' && docker start googly-fan-mosquitto-1 googly-fan-app-1 googly-fan-tunnel-1
+   ```
+
+2. Em `http://fan.local/`, volte o *Endereço* para o IP atual do Mac (`ipconfig getifaddr en0`, em 29/12
+   `192.168.15.10`).
+
+Não há dado para migrar. O clone, os contêineres parados e o token do Chaveiro ficam no Mac até a #11 passar.
 
 ## D. Queda de luz ([#11](https://github.com/SamuelDenani/googly-fan/issues/11))
 
