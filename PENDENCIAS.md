@@ -1,12 +1,13 @@
 # Pendências (dependem de você)
 
-Os passos, na ordem, estão em [docs/homelab.md](docs/homelab.md).
+A mudança para o desktop está **parada a teu pedido** (29/12). Quando retomar, são cinco passos, sem o roteador, em
+[docs/homelab.md](docs/homelab.md), parte A.
 
 | O quê | Por quê | Onde |
 |---|---|---|
-| Reservar os IPs do desktop (`.5`) e da placa (`.3`) | o da placa já mudou três vezes | homelab.md A5 |
-| Tirar o `.13` e o Mac da regra da 1883 | o `.13` hoje é outro aparelho | homelab.md A6 |
-| Liberar o projeto no Bitwarden e criar `FAN_TS_AUTHKEY` | não gero nem gravo segredo | homelab.md C1 e C2 |
-| Subir no desktop, trocar o endereço na placa e passar o túnel | `sudo` e a placa são seus | homelab.md C3 a C9 |
-| Queda de luz de verdade | só na tomada | homelab.md D |
+| Abrir a 1883 para a rede de casa | só o administrador do Windows muda o firewall | A1 |
+| Liberar o projeto no Bitwarden | não mexo em acesso a segredo | A2 |
+| Subir no desktop e entrar no Tailscale | `sudo` e a conta são teus | A3 |
+| Instalar o app de novo e testar | o endereço muda | A4 |
+| Queda de luz de verdade | só na tomada | A5 |
 | Revisar a fiação de rede | eu não vejo a montagem | skill, "Segurança na rede elétrica" |

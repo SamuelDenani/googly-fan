@@ -2,6 +2,7 @@
 # Starts the stack with the secrets from Bitwarden Secrets Manager. Writes no secret file.
 #
 #   ./up.sh                 start or update
+#   ./up.sh --hold-tunnel   leave the tunnel ready but stopped: docker start googly-fan-tunnel-1
 #   ./up.sh --force         publish the tunnel even if another copy answers
 #   ./up.sh --reset-token   forget the token saved in the macOS Keychain, ask again
 #
@@ -11,7 +12,7 @@
 # Settings that are not secret: the terminal, else deploy/.env (see .env.example).
 #        BWS_PROJECT_ID    limits bws to one project; required on Linux
 #        COMPOSE_PROFILES  tunnel publishes /mcp (needs FAN_MCP_TOKEN, FAN_TUNNEL_TOKEN)
-#                          tailnet puts the panel at https://fan.<tailnet>.ts.net (FAN_TS_AUTHKEY once)
+#                          tailnet puts the panel at https://fan.<tailnet>.ts.net (shows a login link once)
 #        ALLOWED_HOSTS WEB_PORT MQTT_PORT WEB_BIND MQTT_BIND
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -23,16 +24,18 @@ public_mcp=https://fan.samueldenani.com/mcp
 
 reset_token=false
 force=false
+hold=false
 for arg in "$@"; do
   case "$arg" in
     --reset-token) reset_token=true ;;
     --force) force=true ;;
+    --hold-tunnel) hold=true ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
 
 # Only the name is printed, never the value.
-secrets='MQTT_PASSWORD_SERVER|MQTT_PASSWORD_FAN|FAN_MCP_TOKEN|FAN_TUNNEL_TOKEN|FAN_TS_AUTHKEY|FAN_OTA_PASSWORD|BWS_ACCESS_TOKEN'
+secrets='MQTT_PASSWORD_SERVER|MQTT_PASSWORD_FAN|FAN_MCP_TOKEN|FAN_TUNNEL_TOKEN|FAN_OTA_PASSWORD|BWS_ACCESS_TOKEN'
 if [ -f .env ]; then
   found=$(grep -v '^[[:space:]]*#' .env | grep -oE "($secrets)[[:space:]]*[=:]" | head -n 1 || true)
   if [ -n "$found" ]; then
@@ -66,7 +69,7 @@ if [ "$(uname -s)" = Linux ] && [ -z "$BWS_PROJECT_ID" ]; then
 fi
 
 # Two copies of one tunnel share its requests. With none here, a 401 means another one is serving.
-if has_profile tunnel; then
+if has_profile tunnel && ! $hold; then
   command -v curl >/dev/null || { echo 'missing: curl' >&2; exit 1; }
   here=$(docker ps -q --filter label=com.docker.compose.project=googly-fan --filter label=com.docker.compose.service=tunnel)
   if [ -z "$here" ]; then
@@ -84,7 +87,7 @@ if $reset_token && has_keychain; then
 fi
 
 # A value left over in this terminal must not pass for one that came from Bitwarden.
-unset MQTT_PASSWORD_SERVER MQTT_PASSWORD_FAN FAN_MCP_TOKEN FAN_TUNNEL_TOKEN FAN_TS_AUTHKEY
+unset MQTT_PASSWORD_SERVER MQTT_PASSWORD_FAN FAN_MCP_TOKEN FAN_TUNNEL_TOKEN
 
 save=false
 from_creds=false
@@ -104,14 +107,16 @@ if [ -z "${BWS_ACCESS_TOKEN:-}" ]; then
 fi
 export BWS_ACCESS_TOKEN
 
-# The auth key only matters the first time the node joins the tailnet, so it is not required.
 check=': "${MQTT_PASSWORD_SERVER:?missing in Bitwarden}" "${MQTT_PASSWORD_FAN:?missing in Bitwarden}"'
-if has_profile tailnet; then
-  check="$check"'; [ -n "${FAN_TS_AUTHKEY:-}" ] || echo "warning: no FAN_TS_AUTHKEY in Bitwarden; a new tailnet node cannot join without it" >&2'
+
+start='docker compose up -d --build'
+if $hold && has_profile tunnel; then
+  # Created with its token now, so starting it later needs neither Bitwarden nor sudo.
+  start="$start --scale tunnel=0 && docker compose create tunnel"
 fi
 
 # bws removes BWS_ACCESS_TOKEN from the environment of the command it runs.
-bws run ${BWS_PROJECT_ID:+--project-id "$BWS_PROJECT_ID"} -- "$check && docker compose up -d --build" || {
+bws run ${BWS_PROJECT_ID:+--project-id "$BWS_PROJECT_ID"} -- "$check && $start" || {
   status=$?
   if $from_creds; then
     echo "Failed. If the token in $cred_file was revoked, renew it in homelab-ponte: ./subir.sh --primary --reset-token" >&2
@@ -126,3 +131,5 @@ if $save; then
   printf 'add-generic-password -U -s %s -a "%s" -w "%s"\n' "$keychain_service" "$account" "$BWS_ACCESS_TOKEN" |
     security -i >/dev/null && echo "token saved in the Keychain ($keychain_service)" >&2
 fi
+
+if has_profile tailnet; then ./tailnet-login.sh; fi
