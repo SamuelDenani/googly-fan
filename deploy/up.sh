@@ -2,6 +2,7 @@
 # Starts the stack with the secrets from Bitwarden Secrets Manager. Writes no secret file.
 #
 #   ./up.sh                 start or update
+#   ./up.sh --hold-tunnel   leave the tunnel ready but stopped: docker start googly-fan-tunnel-1
 #   ./up.sh --force         publish the tunnel even if another copy answers
 #   ./up.sh --reset-token   forget the token saved in the macOS Keychain, ask again
 #
@@ -23,10 +24,12 @@ public_mcp=https://fan.samueldenani.com/mcp
 
 reset_token=false
 force=false
+hold=false
 for arg in "$@"; do
   case "$arg" in
     --reset-token) reset_token=true ;;
     --force) force=true ;;
+    --hold-tunnel) hold=true ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -66,7 +69,7 @@ if [ "$(uname -s)" = Linux ] && [ -z "$BWS_PROJECT_ID" ]; then
 fi
 
 # Two copies of one tunnel share its requests. With none here, a 401 means another one is serving.
-if has_profile tunnel; then
+if has_profile tunnel && ! $hold; then
   command -v curl >/dev/null || { echo 'missing: curl' >&2; exit 1; }
   here=$(docker ps -q --filter label=com.docker.compose.project=googly-fan --filter label=com.docker.compose.service=tunnel)
   if [ -z "$here" ]; then
@@ -106,8 +109,14 @@ export BWS_ACCESS_TOKEN
 
 check=': "${MQTT_PASSWORD_SERVER:?missing in Bitwarden}" "${MQTT_PASSWORD_FAN:?missing in Bitwarden}"'
 
+start='docker compose up -d --build'
+if $hold && has_profile tunnel; then
+  # Created with its token now, so starting it later needs neither Bitwarden nor sudo.
+  start="$start --scale tunnel=0 && docker compose create tunnel"
+fi
+
 # bws removes BWS_ACCESS_TOKEN from the environment of the command it runs.
-bws run ${BWS_PROJECT_ID:+--project-id "$BWS_PROJECT_ID"} -- "$check && docker compose up -d --build" || {
+bws run ${BWS_PROJECT_ID:+--project-id "$BWS_PROJECT_ID"} -- "$check && $start" || {
   status=$?
   if $from_creds; then
     echo "Failed. If the token in $cred_file was revoked, renew it in homelab-ponte: ./subir.sh --primary --reset-token" >&2

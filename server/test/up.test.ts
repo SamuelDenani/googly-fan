@@ -144,6 +144,15 @@ test('tunnel: refuses while another copy answers, unless forced or already runni
 const tailnet = 'BWS_PROJECT_ID=proj-1\nCOMPOSE_PROFILES=tailnet\n';
 const node = (state: string, name = '') => `{ "BackendState": "${state}", "Self": { "DNSName": "${name}" } }`;
 
+test('--hold-tunnel: creates the tunnel without starting it, even while another copy answers', () => {
+  const run = up({ dotenv: host, env: { FAKE_HTTP: '401' }, args: ['--hold-tunnel'] });
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.calls, /^docker compose up -d --build --scale tunnel=0$[^]*^docker compose create tunnel$/m);
+  assert.doesNotMatch(run.calls, /^curl/m);
+  const none = up({ dotenv: 'BWS_PROJECT_ID=proj-1\n', args: ['--hold-tunnel'] });
+  assert.doesNotMatch(none.calls, /tunnel=0|create tunnel/);
+});
+
 test('tailnet: a node already in is left alone', () => {
   const run = up({ dotenv: tailnet, env: { FAKE_NODE: node('Running', 'fan.example.ts.net.') } });
   assert.equal(run.status, 0, run.output);
