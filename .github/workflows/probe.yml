@@ -1,0 +1,34 @@
+name: mDNS probe
+on:
+  push:
+    branches: [probe/mdns-windows]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.13' }
+      - if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          (Get-CimInstance Win32_OperatingSystem).Caption + ' ' + [Environment]::OSVersion.Version
+          Get-Service Dnscache | Format-List Status
+          Get-NetConnectionProfile | Format-List InterfaceAlias,NetworkCategory
+          Get-NetFirewallRule -DisplayName '*mDNS*' | Format-Table Name,Enabled,Profile,Direction,Action -AutoSize
+          Get-NetUDPEndpoint -LocalPort 5353 -ErrorAction SilentlyContinue | Format-Table LocalAddress,OwningProcess
+          New-NetFirewallRule -Name probe -DisplayName probe -Direction Inbound -Protocol UDP -Action Allow | Out-Null
+          # The runbook's one-liner, on a rule like the one that exists.
+          New-NetFirewallRule -Name lan-forward-1883 -DisplayName x -Direction Inbound -Protocol TCP -LocalPort 1883 -RemoteAddress 192.168.15.13,192.168.15.10 -Action Allow -Profile Any | Out-Null
+          Set-NetFirewallRule -Name lan-forward-1883 -RemoteAddress LocalSubnet
+          Get-NetFirewallRule -Name lan-forward-1883 | Get-NetFirewallAddressFilter | Format-List RemoteAddress
+          Get-NetFirewallRule -Name lan-forward-1883 | Get-NetFirewallPortFilter | Format-List Protocol,LocalPort
+          Get-NetFirewallRule -Name lan-forward-1883 | Format-List Enabled,Action,Profile,Direction
+      - run: python probe/probe.py
