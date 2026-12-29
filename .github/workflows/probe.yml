@@ -5,33 +5,19 @@ on:
 permissions:
   contents: read
 jobs:
-  firewall:
-    runs-on: windows-latest
-    timeout-minutes: 5
-    steps:
-      - shell: powershell
-        run: |
-          New-NetFirewallRule -Name lan-forward-1883 -DisplayName x -Direction Inbound -Protocol TCP -LocalPort 1883 -RemoteAddress 192.168.15.13,192.168.15.10 -Action Allow -Profile Any | Out-Null
-          echo '--- open'
-          Set-NetFirewallRule -Name lan-forward-1883 -RemoteAddress LocalSubnet -PassThru | Get-NetFirewallAddressFilter
-          echo '--- back'
-          Set-NetFirewallRule -Name lan-forward-1883 -RemoteAddress 192.168.15.10 -PassThru | Get-NetFirewallAddressFilter
-          echo '--- hostname'
-          & C:\Windows\System32\HOSTNAME.EXE
-          exit 0
-  link:
+  hold:
     runs-on: ubuntu-latest
     timeout-minutes: 8
-    env: { COMPOSE_PROFILES: tailnet, MQTT_PASSWORD_SERVER: probe-a, MQTT_PASSWORD_FAN: probe-b }
+    env: { COMPOSE_PROFILES: tunnel, MQTT_PASSWORD_SERVER: probe-a, MQTT_PASSWORD_FAN: probe-b, FAN_TUNNEL_TOKEN: not-a-token }
     steps:
       - uses: actions/checkout@v7
-      - run: docker compose -f deploy/compose.yaml up -d --build --quiet-pull
       - run: |
-          set +e
-          timeout 40 deploy/tailnet-login.sh 2>&1 | sed -E 's#(login.tailscale.com/a/).*#\1<hidden>#'
-          echo "exit ${PIPESTATUS[0]}"
-          sleep 5
-          docker compose -f deploy/compose.yaml ps -a --format '{{.Name}} {{.Status}}'
-          docker compose -f deploy/compose.yaml logs --tail 15 tailscale | sed -E 's#(login.tailscale.com/a/).*#\1<hidden>#'
-      - if: always()
-        run: docker compose -f deploy/compose.yaml down -v
+          cd deploy
+          docker compose up -d --build --quiet-pull --scale tunnel=0 && docker compose create tunnel
+          docker compose ps -a --format '==1 {{.Name}} {{.Status}}'
+          env -u FAN_TUNNEL_TOKEN docker start googly-fan-tunnel-1; sleep 3
+          docker compose ps -a --format '==2 {{.Name}} {{.Status}}'
+          docker logs googly-fan-tunnel-1 2>&1 | tail -3 | sed 's/^/==3 /'
+          docker compose up -d
+          docker compose ps -a --format '==4 {{.Name}} {{.Status}}'
+          docker compose --profile tunnel down -v
