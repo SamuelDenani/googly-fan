@@ -11,7 +11,7 @@
 # Settings that are not secret: the terminal, else deploy/.env (see .env.example).
 #        BWS_PROJECT_ID    limits bws to one project; required on Linux
 #        COMPOSE_PROFILES  tunnel publishes /mcp (needs FAN_MCP_TOKEN, FAN_TUNNEL_TOKEN)
-#                          tailnet puts the panel at https://fan.<tailnet>.ts.net (FAN_TS_AUTHKEY once)
+#                          tailnet puts the panel at https://fan.<tailnet>.ts.net (shows a login link once)
 #        ALLOWED_HOSTS WEB_PORT MQTT_PORT WEB_BIND MQTT_BIND
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -32,7 +32,7 @@ for arg in "$@"; do
 done
 
 # Only the name is printed, never the value.
-secrets='MQTT_PASSWORD_SERVER|MQTT_PASSWORD_FAN|FAN_MCP_TOKEN|FAN_TUNNEL_TOKEN|FAN_TS_AUTHKEY|FAN_OTA_PASSWORD|BWS_ACCESS_TOKEN'
+secrets='MQTT_PASSWORD_SERVER|MQTT_PASSWORD_FAN|FAN_MCP_TOKEN|FAN_TUNNEL_TOKEN|FAN_OTA_PASSWORD|BWS_ACCESS_TOKEN'
 if [ -f .env ]; then
   found=$(grep -v '^[[:space:]]*#' .env | grep -oE "($secrets)[[:space:]]*[=:]" | head -n 1 || true)
   if [ -n "$found" ]; then
@@ -84,7 +84,7 @@ if $reset_token && has_keychain; then
 fi
 
 # A value left over in this terminal must not pass for one that came from Bitwarden.
-unset MQTT_PASSWORD_SERVER MQTT_PASSWORD_FAN FAN_MCP_TOKEN FAN_TUNNEL_TOKEN FAN_TS_AUTHKEY
+unset MQTT_PASSWORD_SERVER MQTT_PASSWORD_FAN FAN_MCP_TOKEN FAN_TUNNEL_TOKEN
 
 save=false
 from_creds=false
@@ -104,11 +104,7 @@ if [ -z "${BWS_ACCESS_TOKEN:-}" ]; then
 fi
 export BWS_ACCESS_TOKEN
 
-# The auth key only matters the first time the node joins the tailnet, so it is not required.
 check=': "${MQTT_PASSWORD_SERVER:?missing in Bitwarden}" "${MQTT_PASSWORD_FAN:?missing in Bitwarden}"'
-if has_profile tailnet; then
-  check="$check"'; [ -n "${FAN_TS_AUTHKEY:-}" ] || echo "warning: no FAN_TS_AUTHKEY in Bitwarden; a new tailnet node cannot join without it" >&2'
-fi
 
 # bws removes BWS_ACCESS_TOKEN from the environment of the command it runs.
 bws run ${BWS_PROJECT_ID:+--project-id "$BWS_PROJECT_ID"} -- "$check && docker compose up -d --build" || {
@@ -126,3 +122,5 @@ if $save; then
   printf 'add-generic-password -U -s %s -a "%s" -w "%s"\n' "$keychain_service" "$account" "$BWS_ACCESS_TOKEN" |
     security -i >/dev/null && echo "token saved in the Keychain ($keychain_service)" >&2
 fi
+
+if has_profile tailnet; then ./tailnet-login.sh; fi
