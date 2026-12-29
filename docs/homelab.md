@@ -31,7 +31,8 @@ A placa guarda o IP do broker, por isso o desktop e a placa têm IP reservado no
    `~/code/homelab-ponte/scripts/desktop/check-host.sh`. Deve responder `ok: ...`.
 4. **Você, no PowerShell como administrador**, se a tarefa `ponte-wsl-keepalive` ainda não existe (ela mantém
    o WSL de pé): `powershell -ExecutionPolicy Bypass -File \\wsl$\Ubuntu-24.04\home\samuel\code\homelab-ponte\scripts\desktop\install-boot-task.ps1 -PowerSettings`.
-   Deve pedir a senha do Windows e dizer `Task ponte-wsl-keepalive registered`.
+   Não pede senha. Deve dizer `ok: ponte-wsl-keepalive is registered, runs with nobody logged on and is holding
+   Ubuntu-24.04 now.` Só o teste B prova que o WSL sobe num boot sem login.
 5. **Você, no roteador** (a placa e o firewall dependem de IP fixo): reserve o IP atual do desktop (a placa de
    rede *Ethernet* do Windows) e o da placa. Em 28/12 eram `192.168.15.5` e `192.168.15.13`.
 6. **Você, no PowerShell como administrador** (abre a 1883 só para a placa; no teste B, também para o Mac):
