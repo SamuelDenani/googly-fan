@@ -5,30 +5,33 @@ on:
 permissions:
   contents: read
 jobs:
-  probe:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2022, windows-2025, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+  firewall:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - shell: powershell
+        run: |
+          New-NetFirewallRule -Name lan-forward-1883 -DisplayName x -Direction Inbound -Protocol TCP -LocalPort 1883 -RemoteAddress 192.168.15.13,192.168.15.10 -Action Allow -Profile Any | Out-Null
+          echo '--- open'
+          Set-NetFirewallRule -Name lan-forward-1883 -RemoteAddress LocalSubnet -PassThru | Get-NetFirewallAddressFilter
+          echo '--- back'
+          Set-NetFirewallRule -Name lan-forward-1883 -RemoteAddress 192.168.15.10 -PassThru | Get-NetFirewallAddressFilter
+          echo '--- hostname'
+          & C:\Windows\System32\HOSTNAME.EXE
+          exit 0
+  link:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env: { COMPOSE_PROFILES: tailnet, MQTT_PASSWORD_SERVER: probe-a, MQTT_PASSWORD_FAN: probe-b }
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with: { python-version: '3.13' }
-      - if: runner.os == 'Windows'
-        shell: powershell
-        run: |
-          (Get-CimInstance Win32_OperatingSystem).Caption + ' ' + [Environment]::OSVersion.Version
-          Get-Service Dnscache | Format-List Status
-          Get-NetConnectionProfile | Format-List InterfaceAlias,NetworkCategory
-          Get-NetFirewallRule -DisplayName '*mDNS*' | Format-Table Name,Enabled,Profile,Direction,Action -AutoSize
-          Get-NetUDPEndpoint -LocalPort 5353 -ErrorAction SilentlyContinue | Format-Table LocalAddress,OwningProcess
-          New-NetFirewallRule -Name probe -DisplayName probe -Direction Inbound -Protocol UDP -Action Allow | Out-Null
-          # The runbook's one-liner, on a rule like the one that exists.
-          New-NetFirewallRule -Name lan-forward-1883 -DisplayName x -Direction Inbound -Protocol TCP -LocalPort 1883 -RemoteAddress 192.168.15.13,192.168.15.10 -Action Allow -Profile Any | Out-Null
-          Set-NetFirewallRule -Name lan-forward-1883 -RemoteAddress LocalSubnet
-          Get-NetFirewallRule -Name lan-forward-1883 | Get-NetFirewallAddressFilter | Format-List RemoteAddress
-          Get-NetFirewallRule -Name lan-forward-1883 | Get-NetFirewallPortFilter | Format-List Protocol,LocalPort
-          Get-NetFirewallRule -Name lan-forward-1883 | Format-List Enabled,Action,Profile,Direction
-      - run: python probe/probe.py
+      - run: docker compose -f deploy/compose.yaml up -d --build --quiet-pull
+      - run: |
+          set +e
+          timeout 40 deploy/tailnet-login.sh 2>&1 | sed -E 's#(login.tailscale.com/a/).*#\1<hidden>#'
+          echo "exit ${PIPESTATUS[0]}"
+          sleep 5
+          docker compose -f deploy/compose.yaml ps -a --format '{{.Name}} {{.Status}}'
+          docker compose -f deploy/compose.yaml logs --tail 15 tailscale | sed -E 's#(login.tailscale.com/a/).*#\1<hidden>#'
+      - if: always()
+        run: docker compose -f deploy/compose.yaml down -v
