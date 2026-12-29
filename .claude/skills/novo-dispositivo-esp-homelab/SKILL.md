@@ -32,7 +32,7 @@ Não grave a placa nem abra a serial sem o usuário pedir.
 
 O destino é o homelab (desktop, Docker Engine no WSL), nunca o Mac: painel num nó próprio da tailnet (perfil
 `tailnet`, sem porta), MQTT pela porta encaminhada com `install-lan-forward.ps1` do `homelab-ponte` (liberada
-só para o IP da placa) e IPs reservados no roteador. Veja [docs/homelab.md](../../../docs/homelab.md).
+só para a rede de casa) e a placa acha o desktop por `<nome>.local`, sem IP fixo. Veja [docs/homelab.md](../../../docs/homelab.md).
 
 ## Contrato MQTT
 

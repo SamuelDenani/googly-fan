@@ -16,106 +16,149 @@ nvim ~/Code/googly-fan/docs/homelab.md
 | Broker MQTT | mesmo compose, porta 1883 |
 | Placa → broker | Windows:1883 → WSL, pela tarefa `lan-forward-1883` ([homelab-ponte, docs/desktop.md](https://github.com/SamuelDenani/homelab-ponte/blob/main/docs/desktop.md)) |
 
-A placa guarda o IP do broker, por isso o desktop e a placa têm IP reservado no roteador.
+Nenhum passo usa o roteador e nada depende de IP fixo (decidido em 29/12):
 
-## A. Preparar o desktop (uma vez)
+- **A placa procura o desktop pelo nome** (`<nome>.local`) a cada tentativa. Se o roteador trocar os endereços, ela
+  acha de novo sozinha. Precisa do firmware com o "Finding the server by name" de [decisions.md](decisions.md).
+- **A porta 1883 aceita a rede de casa**, não um IP. Quem protege é a senha do broker, como já é hoje no Mac. Nunca
+  abra essa porta para a internet.
 
-"Você" é o Samuel; "sessão" é um agente no Mac com SSH (`ssh samuel@windowsmuel-1`).
+"Você" é o Samuel; "sessão" é um agente no Mac com SSH (`ssh samuel@windowsmuel-1`). `<NOME>` é o nome do Windows.
 
-1. **Você, Docker Desktop** (senão nada sobe sem login no Windows): engrenagem → *Resources* → *WSL
-   integration*, desligue *Enable integration with my default WSL distro* e a distro, *Apply & restart*. Em
-   *General*, desmarque *Start Docker Desktop when you sign in*. Deve ficar: a distro sem integração.
-2. **Você, no WSL** (o socket do Docker nativo precisa ser recriado; **a ponte cai por alguns segundos**):
-   `sudo systemctl restart docker.socket docker`
-3. **Sessão ou você, no WSL**, e a sessão confere o `/health` da ponte:
-   `~/code/homelab-ponte/scripts/desktop/check-host.sh`. Deve responder `ok: ...`.
-4. **Você, no PowerShell como administrador**, se a tarefa `ponte-wsl-keepalive` ainda não existe (ela mantém
-   o WSL de pé): `powershell -ExecutionPolicy Bypass -File \\wsl$\Ubuntu-24.04\home\samuel\code\homelab-ponte\scripts\desktop\install-boot-task.ps1 -PowerSettings`.
-   Não pede senha. Deve dizer `ok: ponte-wsl-keepalive is registered, runs with nobody logged on and is holding
-   Ubuntu-24.04 now.` Só o teste B prova que o WSL sobe num boot sem login.
-5. **Você, no roteador** (a placa e o firewall dependem de IP fixo): reserve o IP atual do desktop (a placa de
-   rede *Ethernet* do Windows) e o da placa. Em 29/12 eram `192.168.15.5` e `192.168.15.3`; o da placa já mudou
-   três vezes, confira antes no Mac: `ping -c1 fan.local`.
-6. **Você, no PowerShell como administrador** (abre a 1883 só para a placa; no teste B, também para o Mac):
-   `powershell -ExecutionPolicy Bypass -File \\wsl$\Ubuntu-24.04\home\samuel\code\homelab-ponte\scripts\desktop\install-lan-forward.ps1 -Port 1883 -AllowFrom "192.168.15.3"`.
-   Deve dizer `Task lan-forward-1883 registered and started`.
+## A. Os seus passos
 
-## B. Teste do boot sem login ([#5](https://github.com/SamuelDenani/googly-fan/issues/5))
+São cinco. Até o 3, o ventilador segue no servidor do Mac e nada muda para ele.
 
-Um Mosquitto sem nenhum usuário responde "not authorised": prova o caminho inteiro sem criar senha.
+1. **PowerShell como administrador, no desktop** (deixa a placa entrar na 1883 com qualquer IP da rede de casa):
 
-1. **Sessão:** no WSL, `docker run -d --name lan-probe --restart unless-stopped -p 1883:1883 eclipse-mosquitto:2.0.22 sh -c 'touch /tmp/p; printf "listener 1883\nallow_anonymous false\npassword_file /tmp/p\n" > /tmp/c; exec mosquitto -c /tmp/c'`
-2. **Você:** reinicie o Windows e **não** entre na conta.
-3. **Sessão:** do Mac, `docker run --rm eclipse-mosquitto:2.0.22 mosquitto_sub -h <IP do desktop> -t probe -W 3` até responder `not authorised` (até 5 min).
-4. **Sessão:** `wsl --shutdown` e iniciar a tarefa `ponte-wsl-keepalive`; o Mac volta a responder em até 6 min.
-5. **Você:** rode de novo o passo A6, só com o IP da placa. **Sessão:** do Mac, agora não deve conectar;
-   depois `docker rm -f lan-probe`.
-
-**Falhou no boot sem login: pare.** O broker vai para o Pi 3 (RFC, seção 1).
-
-## C. Virada ([#9](https://github.com/SamuelDenani/googly-fan/issues/9))
-
-O ventilador não para. O túnel do Mac só sai quando o servidor novo já responde com a placa nele.
-
-Já feito em 29/12: clone em `~/code/googly-fan` no WSL, `deploy/.env` sem segredo (projeto, perfil `tailnet`,
-`WEB_BIND=127.0.0.1`) e imagens baixadas e construídas.
-
-1. **Você, Bitwarden** (o desktop lê os segredos): em *Machine accounts* → a conta do desktop → *Projects*,
-   dê *Can read* no projeto `googly-fan`. Deve aparecer o projeto na lista da conta.
-2. **Você, Tailscale** (o nó `fan` entra com ela): *Settings* → *Keys* → *Generate auth key*, sem *Reusable* e
-   sem *Ephemeral*. Guarde no projeto `googly-fan` do Bitwarden como `FAN_TS_AUTHKEY`.
-3. **Você, no Mac** (tira o Mosquitto de teste e sobe o broker de verdade; pede a senha do `sudo`):
-
-   ```bash
-   ssh -t samuel@windowsmuel-1 'docker rm -f lan-probe; cd ~/code/googly-fan/deploy && ./up.sh'
+   ```powershell
+   Set-NetFirewallRule -Name lan-forward-1883 -RemoteAddress LocalSubnet -PassThru | Get-NetFirewallAddressFilter
    ```
 
-   Sem aviso de `FAN_TS_AUTHKEY`, e `https://fan.<tailnet>.ts.net` abre dizendo que a placa está offline.
-4. **Você, Tailscale** (senão o nó cai em meses): *Machines* → `fan` → `...` → *Disable key expiry*.
-5. **Você**, em `http://fan.local/` (usuário `admin`, senha `FAN_OTA_PASSWORD`): troque só o *Endereço* para
-   `192.168.15.5`, deixe a senha MQTT vazia e salve. O painel novo mostra "Ao vivo" em até 2 min.
-6. **Você, no Mac, só com o painel novo "Ao vivo"** (passa o túnel; se algo falhar, religa o do Mac):
+   Deve aparecer `RemoteAddress : LocalSubnet`. Volta atrás: `Disable-NetFirewallRule -Name lan-forward-1883`.
+2. **Bitwarden, no site** (o desktop lê os segredos): *Machine accounts* → a conta do desktop → *Projects* → *Can
+   read* no `googly-fan`. O projeto aparece na lista da conta. Volta atrás: tire o projeto da lista.
+3. **Terminal do Mac** (sobe o servidor no desktop; pede a senha do `sudo` do WSL):
 
    ```bash
-   ssh samuel@windowsmuel-1 'curl -fsS http://127.0.0.1:8790/healthz' && docker stop googly-fan-tunnel-1 && ssh -t samuel@windowsmuel-1 'cd ~/code/googly-fan/deploy && sed -i "s/=tailnet\$/=tailnet,tunnel/" .env && ./up.sh' || docker start googly-fan-tunnel-1
+   ssh -t samuel@windowsmuel-1 '~/code/googly-fan/deploy/up.sh --hold-tunnel'
    ```
 
-   Depois, deve responder `401` e `404`:
+   Ele mostra um link do Tailscale: abra e toque em *Connect*. Deve terminar com `ok: fan is in the tailnet`. Depois,
+   em *Machines* → `fan` → `...`, toque em *Disable key expiry*. Volta atrás, no desktop:
+   `docker compose -f ~/code/googly-fan/deploy/compose.yaml --profile tunnel down`.
+
+   **Daqui a sessão faz a parte B** e avisa quando a placa estiver no desktop.
+4. **Celular** (o endereço mudou): abra `https://fan.<tailnet>.ts.net`, instale o app de novo, troque a velocidade e
+   peça o estado pelo chat. O painel diz "Ao vivo" e os três concordam. Se o Brave só criar atalho, use o Chrome.
+   Volta atrás: parte C.
+5. **Tomada** (queda de luz, [#11](https://github.com/SamuelDenani/googly-fan/issues/11)): com o ventilador na velocidade
+   1 por mais de 1 min, tire da tomada ele e o desktop, religue os dois e **não** entre no Windows. O ventilador volta
+   na 1 em segundos, e o painel diz "Ao vivo" em até 10 min. Se der, desligue e ligue o roteador junto: é o que prova
+   que a troca de IP não atrapalha mais.
+
+## B. O que a sessão faz
+
+Com o ok do Samuel para começar ([#9](https://github.com/SamuelDenani/googly-fan/issues/9)). O túnel do Mac só sai
+quando o servidor novo já responde com a placa nele.
+
+**Antes do passo 1 dele:**
+
+1. O nome do Windows, e se ele responde na rede (o `ping` mostra o IP mesmo que o Windows não responda ao ping):
+
+   ```bash
+   ssh samuel@windowsmuel-1 /mnt/c/Windows/System32/HOSTNAME.EXE
+   ping -c1 -t2 <NOME>.local
+   ```
+
+2. O firmware novo, por Wi-Fi. **O ventilador para durante a gravação** e volta sozinho na última velocidade: combine a
+   hora. O token do Bitwarden vem do Chaveiro do Mac e nenhum valor aparece na tela:
+
+   ```bash
+   cd ~/Code/googly-fan && git pull
+   export BWS_ACCESS_TOKEN=$(security find-generic-password -s googly-fan-bws -a "$USER" -w)
+   bws run -- 'OTA_PASSWORD="$FAN_OTA_PASSWORD" pio run -e nodemcuv2_ota -t upload'
+   ```
+
+   O firmware novo aceita o IP que já está salvo: a placa volta para o Mac e o painel de hoje segue "Ao vivo".
+
+3. O desktop: tira o broker de teste, atualiza o clone e deixa o túnel no perfil (o `.env` não tem segredo):
+
+   ```bash
+   ssh samuel@windowsmuel-1 'docker rm -f lan-probe; cd ~/code/googly-fan && git pull && sed -i "s/=tailnet\$/=tailnet,tunnel/" deploy/.env && grep PROFILES deploy/.env'
+   ```
+
+**Depois do passo 3 dele:**
+
+4. A placa passa a procurar o desktop. A resposta deve começar com `Salvo.`:
+
+   ```bash
+   bws run -- 'printf "user = \"admin:%s\"\n" "$FAN_OTA_PASSWORD" | curl -fsS --digest -K - -d port=1883 -d user=fan -d pass= --data-urlencode "host=<NOME>.local" http://fan.local/' | grep -o 'Salvo[^<]*'
+   ```
+
+   O painel novo diz "Ao vivo" em até 2 min. Se não disser, a página da placa (`http://fan.local/`) dá o motivo:
+   - *ninguém na rede respondeu pelo nome*: repita com o IP atual do desktop no lugar de `<NOME>.local`. Funciona, mas
+     cai se o roteador trocar esse IP; registre na #9 e não passe para a queda de luz.
+   - *não respondeu*: a porta. Confira o passo 1 e `netsh interface portproxy show v4tov4` no Windows.
+   - *recusou*: a senha MQTT. Veja `docker compose logs mosquitto`.
+5. O túnel, que o passo 3 deixou criado e parado. Se algo falhar, o do Mac volta:
+
+   ```bash
+   docker stop googly-fan-tunnel-1 && ssh samuel@windowsmuel-1 docker start googly-fan-tunnel-1 || docker start googly-fan-tunnel-1
+   ```
+
+   Deve responder `401` e `404`:
 
    ```bash
    curl -s -o /dev/null -w '%{http_code}\n' -X POST https://fan.samueldenani.com/mcp; curl -s -o /dev/null -w '%{http_code}\n' https://fan.samueldenani.com/
    ```
 
-7. **Você:** troque a velocidade no painel novo e peça o estado pelo chat. Os dois batem com o ventilador.
-8. **Você, no Mac** (para sem apagar, para a volta ser um `docker start`):
+6. O Mac para, sem apagar nada, só depois do passo 4 dele:
 
    ```bash
    docker compose -f ~/Code/googly-fan/deploy/compose.yaml --profile tunnel stop && tailscale serve --https=8790 off
    ```
 
-9. **Você:** instale o PWA de novo (o endereço mudou). Se o Brave só criar atalho, use o Chrome.
+7. Depois da queda de luz: `docker compose -f ~/code/googly-fan/deploy/compose.yaml logs mosquitto tailscale` no desktop
+   mostra que ninguém comandou a velocidade. O clone, os contêineres parados e o token do Chaveiro ficam no Mac até a
+   #11 passar.
 
-### Volta atrás
+## C. Volta atrás
 
 1. **No Mac:**
 
    ```bash
-   ssh samuel@windowsmuel-1 'docker compose -f ~/code/googly-fan/deploy/compose.yaml --profile tunnel stop tunnel' && docker start googly-fan-mosquitto-1 googly-fan-app-1 googly-fan-tunnel-1
+   ssh samuel@windowsmuel-1 'docker compose -f ~/code/googly-fan/deploy/compose.yaml --profile tunnel stop tunnel'; docker start googly-fan-mosquitto-1 googly-fan-app-1 googly-fan-tunnel-1
    ```
 
-2. Em `http://fan.local/`, volte o *Endereço* para o IP atual do Mac (`ipconfig getifaddr en0`, em 29/12
-   `192.168.15.10`).
+2. Em `http://fan.local/` (usuário `admin`, senha `FAN_OTA_PASSWORD`), volte o *Endereço* para o IP atual do Mac
+   (`ipconfig getifaddr en0`).
 
-Não há dado para migrar. O clone, os contêineres parados e o token do Chaveiro ficam no Mac até a #11 passar.
+Não há dado para migrar.
 
-## D. Queda de luz ([#11](https://github.com/SamuelDenani/googly-fan/issues/11))
+## D. Queda de luz: o que esperar
 
-Ordem esperada: o ventilador volta em segundos, na última velocidade, pela própria placa; depois Windows, WSL e
-Docker; a porta é encaminhada (até 5 min); a placa reconecta sozinha. Até lá o painel diz "offline". O servidor
+O ventilador volta em segundos, na última velocidade, pela própria placa; depois Windows, WSL e Docker; a porta é
+encaminhada (até 5 min); a placa acha o desktop pelo nome e reconecta sozinha. Até lá o painel diz "offline". O servidor
 nunca comanda a velocidade ao subir, e o broker não guarda nada em disco.
 
-1. **Você:** ventilador na velocidade 1 por mais de 1 min; tire da tomada o ventilador e o desktop; religue os
-   dois e **não** entre no Windows.
-2. **Você:** olhe o painel no celular por até 10 min. Deve mostrar "Ao vivo" na velocidade 1.
-3. **Sessão:** no desktop, `docker compose -f ~/code/googly-fan/deploy/compose.yaml logs mosquitto tailscale` e o chat
-   lendo o mesmo estado.
+O boot sem login já passou em 29/12 ([#5](https://github.com/SamuelDenani/googly-fan/issues/5)). Se um dia falhar, o broker
+vai para o Pi 3 (RFC, seção 1).
+
+## E. O que não foi testado
+
+| O quê | O teste curto que prova |
+|---|---|
+| O Windows do desktop responder pelo nome na rede de casa | B1: o `ping` mostra o IP do desktop |
+| A placa ouvir essa resposta | B4: a página da placa diz "conectada ao servidor em" com o IP do desktop |
+| A regra da 1883 deixar a placa entrar | o mesmo B4 |
+| Voltar sozinha quando os IPs mudam | passo 5 com o roteador junto |
+
+Testado fora de casa em 29/12: o jeito como o Windows responde (Windows Server 2022 e 2025), o comando do passo 1 e o link
+de login do Tailscale. O Windows do desktop é outra edição.
+
+## Preparar outro desktop
+
+O deste já está pronto: Docker nativo no WSL, tarefa `ponte-wsl-keepalive` e tarefa `lan-forward-1883`. Os passos estão em
+[homelab-ponte, docs/desktop.md](https://github.com/SamuelDenani/homelab-ponte/blob/main/docs/desktop.md). Se rodar de novo o
+`install-lan-forward.ps1`, ele refaz a regra só com os IPs de `-AllowFrom`: repita o passo 1.

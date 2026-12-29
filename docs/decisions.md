@@ -52,9 +52,11 @@
 - While the portal is connecting to the Wi-Fi just typed (up to 15 s), the button does not respond.
 - WiFiManager's own labels (Configure WiFi, Save, Exit) are in English.
 - With Wi-Fi already connected, the portal page is also reachable from the LAN during its 5 minutes.
-- With an IP saved, a broker that moves to another address is not found: save a name, or reserve the IP.
+- With an IP saved, a broker that moves to another address is not found: save a name.
+- A `.local` name is only found on the board's own subnet, and any device there can answer for it and
+  receive the MQTT password, as with any plain MQTT broker on the LAN.
 - The last good address is kept in RAM only: after a restart the name has to resolve.
-- Not proven on the real board yet: `.local` lookups, giving up a hung attempt, the Wi-Fi reset.
+- Not proven on the real board yet: `.local` lookups, sharing port 5353 with the OTA responder, giving up a hung attempt, the Wi-Fi reset.
 - MQTT has no TLS: passwords cross the LAN in clear text.
 
 ## Reconnection
@@ -62,13 +64,8 @@
 What happened on 2026-12-28: the router handed out new addresses. The server moved from `.9` to `.10`,
 the board kept trying `.9`, now another device, and never gave up nor got anywhere.
 
-- **The broker can be a name, looked up on every attempt.** `.local` names go out as multicast DNS,
-  which the ESP8266 core's lwIP already does without blocking; other names go to the router's DNS.
-  It fits both homes of the server: macOS answers for its own `.local` name, and on the desktop it is
-  Windows, not WSL, that has to answer for its computer name, the same machine that forwards the port.
-  Where Windows does not answer, a reserved IP in the same field works as before. Not chosen: a
-  service announced by the server (cannot leave WSL's NAT) and scanning the network for the port (the
-  board would offer its MQTT password to every device).
+- **The broker can be a name, looked up on every attempt.** See the next section for `.local` names;
+  other names go to the router's DNS.
 - **If the name is not found, the last address that had a session is tried.** A name that does
   resolve always wins, so an old address is not used by mistake.
 - **One attempt at a time, given up after 20 s.** Before, `connect()` ran every 5 s regardless:
@@ -89,6 +86,43 @@ the board kept trying `.9`, now another device, and never gave up nor got anywhe
   the last good address. Everything above does its job without one.
 - **`lib/link` only decides; `main.cpp` does.** It cannot reach the relays, and the tests run days of
   outage in it against a simulated network.
+
+## Finding the server by name
+
+Asked for on 2026-12-29: no step on the router (its password is lost), so no reserved addresses.
+
+- **Windows answers for its computer name, which is the machine that forwards the port.** WSL has
+  no part in it.
+- **lwIP's own `.local` lookup never hears Windows.** It asks from a random port and only takes a
+  reply sent back to that port with the same id and question (`dns_recv` in 2.1.3). Windows sends
+  the reply to the multicast group on port 5353, with id 0 and no question. Seen on Windows Server
+  2022 and 2025 on 2026-12-29; the captured packet is a test in `test/test_mdns`. RFC 6762 6.7
+  expects the direct reply.
+- **So the board asks from port 5353 and reads what arrives there.** ArduinoOTA's responder
+  (`fan.local`) already has that port, and lwIP gives a packet to one socket only, so `main.cpp`
+  sends through its socket and looks at each packet before handing it on. `lib/link/mdns` builds
+  the question and reads the answer. Without an OTA password there is no responder, and lwIP's lookup
+  is used as before.
+- **Only an address in the board's own subnet is taken**: a Windows computer also has addresses for
+  WSL and Hyper-V.
+- **Port 1883 is open to the home network (`LocalSubnet`), not to the board's address**, which has
+  changed three times. The broker refuses anyone without a password and the ACL limits each user;
+  the Mac has served it the same way since the start.
+- **Not chosen: WSL in mirrored mode**, looked into on 2026-12-29 because it would remove the port
+  forwarding. It does not help here: it lets WSL *look up* `.local` names, while the board needs the
+  desktop to *answer*, which Windows does in either mode. Against it:
+  - it changes the network of the whole distro, where homelab-ponte runs, and that repo rules it out;
+  - Tailscale [advises against](https://tailscale.com/docs/install/windows/wsl2) running on Windows
+    and inside WSL 2 at once. The bridge's node runs isolated in a container, which may be enough, but
+    nothing documents that as safe in mirrored mode;
+  - Microsoft lists [published Docker ports](https://learn.microsoft.com/en-us/windows/wsl/troubleshooting)
+    failing in it as a known issue, and [WSL#40984](https://github.com/microsoft/WSL/issues/40984) was
+    still open.
+- **Not chosen: fixed addresses set on Windows and on the board.** They could collide with one the
+  router hands out, and without its password nobody can see or change that range.
+- **Not chosen: another responder on Windows, or a service announced by the server.** One more
+  thing to keep running there; WSL's NAT does not let multicast out. **Nor scanning the network for the
+  port**: the board would offer its MQTT password to every device.
 
 ## Remote MCP
 

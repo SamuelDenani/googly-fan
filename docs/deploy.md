@@ -44,7 +44,7 @@ No desktop, pelo [homelab.md](homelab.md): o `deploy/.env` diz o projeto e os pe
 ssh -t samuel@windowsmuel-1 'cd ~/code/googly-fan/deploy && ./up.sh'
 ```
 
-Portas: web 8790 (só no próprio desktop), MQTT 1883 (só a placa, pelo encaminhamento). Não redirecione
+Portas: web 8790 (só no próprio desktop), MQTT 1883 (só a rede de casa, com senha). Não redirecione
 nenhuma no roteador.
 
 ### 3. HTTPS no celular (só tailnet)
@@ -96,12 +96,10 @@ Sem servidor configurado, aparece `portal: aberto`.
 
 ### 2. Portal
 
-1. Reserve no roteador o IP do desktop e o da placa ([homelab.md](homelab.md), parte A).
-
-2. No celular, conecte na rede Wi-Fi `googly-fan`. Se a página não abrir sozinha: `http://192.168.4.1`.
-3. Toque em "Configure WiFi" e preencha: sua rede (2,4 GHz) e a senha dela; servidor = o IP acima;
+1. No celular, conecte na rede Wi-Fi `googly-fan`. Se a página não abrir sozinha: `http://192.168.4.1`.
+2. Toque em "Configure WiFi" e preencha: sua rede (2,4 GHz) e a senha dela; servidor = `<nome do desktop>.local`;
    porta `1883`; usuário `fan`; senha MQTT = `MQTT_PASSWORD_FAN`; a senha OTA.
-4. Salve. A placa reinicia e a tela deve mostrar "Ao vivo".
+3. Salve. A placa reinicia e a tela deve mostrar "Ao vivo".
 
 Errou algo? Segure o botão 5 s: o LED da placa pisca enquanto o portal está aberto. Com o Wi-Fi
 conectado, ele também abre em `http://<IP da placa>/`. Daí em diante a rede `googly-fan` pede a senha OTA.
