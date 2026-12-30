@@ -26,3 +26,14 @@ topic read ew/fan/event
 topic read ew/fan/live
 topic read home/fan/availability
 topic write ew/fan/watch
+
+# The greenhouse, another project on this broker (docs/greenhouse.md).
+user greenhouse-core
+topic readwrite greenhouse/#
+
+# For its boards: each will log in with its node_id. A pattern counts for every user above too, and gives
+# each one only the topics under its own name.
+pattern write greenhouse/%u/telemetry
+pattern write greenhouse/%u/status
+pattern write greenhouse/%u/ack
+pattern read greenhouse/%u/cmd

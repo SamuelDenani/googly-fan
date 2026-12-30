@@ -31,7 +31,7 @@ async function freePort(): Promise<number> {
 const webPort = await freePort();
 const mqttPort = await freePort();
 const secret = () => randomBytes(16).toString('hex');
-const passwords = { server: secret(), fan: secret(), homeAssistant: secret(), electrowright: secret() };
+const passwords = { server: secret(), fan: secret(), homeAssistant: secret(), electrowright: secret(), greenhouse: secret() };
 const mcpToken = randomBytes(24).toString('hex');
 const env = {
   ...process.env,
@@ -39,6 +39,7 @@ const env = {
   MQTT_PASSWORD_FAN: passwords.fan,
   MQTT_PASSWORD_HOME_ASSISTANT: '',
   MQTT_PASSWORD_ELECTROWRIGHT: '',
+  MQTT_PASSWORD_GREENHOUSE_CORE: '',
   WEB_PORT: String(webPort),
   MQTT_PORT: String(mqttPort),
   WEB_BIND: '127.0.0.1',
@@ -87,13 +88,16 @@ try {
   step(`compose up (${project}, web ${webPort}, mqtt ${mqttPort})`);
   await compose('up', '-d', '--build', '--wait');
 
-  step('Home Assistant and Electrowright are optional: no password, no user');
+  step('Home Assistant, Electrowright and the greenhouse are optional: no password, no user');
+  await assert.rejects(connect('greenhouse-core', ''), /Not authorized/i);
+  await assert.rejects(connect('greenhouse-core', passwords.greenhouse), /Not authorized/i);
   await assert.rejects(connect('electrowright', ''), /Not authorized/i);
   await assert.rejects(connect('electrowright', passwords.electrowright), /Not authorized/i);
   await assert.rejects(connect('home-assistant', ''), /Not authorized/i);
   await assert.rejects(connect('home-assistant', passwords.homeAssistant), /Not authorized/i);
   env.MQTT_PASSWORD_HOME_ASSISTANT = passwords.homeAssistant;
   env.MQTT_PASSWORD_ELECTROWRIGHT = passwords.electrowright;
+  env.MQTT_PASSWORD_GREENHOUSE_CORE = passwords.greenhouse;
   await compose('up', '-d', '--wait');
 
   sim = new SimBoard({ url: broker, username: 'fan', password: passwords.fan });
@@ -208,6 +212,45 @@ try {
   }
   await sleep(700);
   assert.deepEqual([bench, sim.speed], [[], 0], 'a denied publish was delivered');
+
+  step('greenhouse user: owns greenhouse/, and neither sees nor moves the fan');
+  const asGreenhouse = await connect('greenhouse-core', passwords.greenhouse);
+  const plants: string[] = [];
+  asGreenhouse.on('message', (topic, payload) => plants.push(`${topic}=${payload}`));
+  await asGreenhouse.subscribeAsync('#', { qos: 1 });
+  await sleep(300);
+  // Retained at this moment: the fan's state and availability, its announcement and the mirror's hello.
+  assert.deepEqual(plants, []);
+  for (const topic of [TOPIC.set, TOPIC.state, TOPIC.availability, DISCOVERY_TOPIC, 'home/other', 'ew/fan/hello', 'ew/fan/event', 'ew/fan/watch']) {
+    await asGreenhouse.publishAsync(topic, '1', { qos: 1, retain: true });
+  }
+  await sleep(700);
+  assert.deepEqual([plants, bench, sim.speed], [[], [], 0], 'a denied publish was delivered');
+  const fresh = await connect('home-assistant', passwords.homeAssistant);
+  const retained: string[] = [];
+  fresh.on('message', (topic, payload) => retained.push(`${topic}=${payload}`));
+  await fresh.subscribeAsync(['homeassistant/#', 'home/#'], { qos: 0 });
+  await sleep(300);
+  assert.deepEqual(retained.sort(), home.slice(0, 3).sort(), 'a denied publish replaced a retained message');
+  await fresh.endAsync();
+  // The pattern lines count for every user: each gets its own name under greenhouse/, and no other.
+  const others = { fan: passwords.fan, server: passwords.server, 'home-assistant': passwords.homeAssistant, electrowright: passwords.electrowright };
+  const heard: string[] = [];
+  for (const [name, password] of Object.entries(others)) {
+    const user = await connect(name, password);
+    user.on('message', (topic) => heard.push(`${name} ${topic}`));
+    await user.subscribeAsync('greenhouse/#', { qos: 1 });
+    await user.publishAsync(`greenhouse/${name}/telemetry`, 'x', { qos: 1 });
+    await user.publishAsync(`greenhouse/${name}/cmd`, 'x', { qos: 1 });
+    await user.publishAsync('greenhouse/bench-1/telemetry', 'x', { qos: 1 });
+    await asGreenhouse.publishAsync('greenhouse/bench-1/cmd', 'x', { qos: 1 });
+    await asGreenhouse.publishAsync(`greenhouse/${name}/cmd`, 'core', { qos: 1 });
+    await sleep(300);
+    await user.endAsync();
+    assert.deepEqual(plants.splice(0), [`greenhouse/${name}/telemetry=x`, 'greenhouse/bench-1/cmd=x', `greenhouse/${name}/cmd=core`]);
+    assert.deepEqual(heard.splice(0), [`${name} greenhouse/${name}/cmd`]);
+  }
+  await asGreenhouse.endAsync();
 
   step('a relay reaches the mirror');
   const delays: number[] = [];
