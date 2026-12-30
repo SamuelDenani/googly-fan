@@ -57,6 +57,10 @@ O perfil `tailnet` dá ao painel o endereço `https://fan.<tailnet>.ts.net`, sem
 Em qualquer máquina, com a pilha de desenvolvimento de pé (`deploy/up.sh`):
 
 ```sh
+cd ~/Code/googly-fan && git submodule update --init
+```
+
+```sh
 cd ~/Code/googly-fan/server
 ```
 

@@ -31,12 +31,10 @@ jobs:
       - name: server/sim/fan.wasm is up to date
         run: |
           node server/sim/build.ts
-          git diff --exit-code --stat -- server/sim/fan.wasm
-      - if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: fan-wasm
-          path: server/sim/fan.wasm
+          git diff --quiet -- server/sim/fan.wasm && exit
+          echo '::error::server/sim/fan.wasm is old. Run "npm run sim:build", or decode this one:'
+          base64 -w0 server/sim/fan.wasm
+          exit 1
 
   server:
     name: Server typecheck and tests

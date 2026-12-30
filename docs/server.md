@@ -42,7 +42,7 @@ cd server && bws run -- 'npm run sim'
 The simulated board runs the fan's own logic, compiled to WebAssembly, and its loader comes from
 `vendor/electrowright`: run `git submodule update --init` once per clone, and after a pull that moves it.
 Changed `lib/fan`? `npm run sim:build` compiles it again. It needs Zig (`pip install ziglang==0.17.1`);
-without it, take `fan-wasm` from the failed CI run.
+without it, CI prints the new file in base64 in the log of the run that refuses the old one.
 
 In the sim, Enter presses the button and Ctrl+C cuts the power. Sim variables: `MQTT_URL`,
 `MQTT_USERNAME` (`fan`), `MQTT_PASSWORD` or `MQTT_PASSWORD_FAN`, `DEAD_TIME_MS` (500; the board's whole
