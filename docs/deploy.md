@@ -33,7 +33,7 @@ Use um **carregador de celular 5 V, 1 A ou mais, inteiro** (sem abrir a carcaça
 
 1. Crie o projeto `googly-fan`. O plano grátis tem limite de 3 projetos: se não couber, use um que já exista.
 2. Crie os segredos `MQTT_PASSWORD_SERVER` e `MQTT_PASSWORD_FAN`, gerados no próprio Bitwarden, só letras e números, até 64.
-3. Crie uma conta de máquina com **leitura** nesse projeto e gere o token.
+3. Dê **leitura** nesse projeto à conta de máquina do host. No desktop é a mesma da ponte; em outro host, crie uma e gere o token.
 4. Guarde também no gerenciador uma **senha OTA** (8 a 32 caracteres). Você vai digitá-la no portal da placa.
 
 ### 2. Subir

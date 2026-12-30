@@ -75,7 +75,8 @@ the same C++ as WebAssembly instead of a second copy of the rules in TypeScript.
 - A `.local` name is only found on the board's own subnet, and any device there can answer for it and
   receive the MQTT password, as with any plain MQTT broker on the LAN.
 - The last good address is kept in RAM only: after a restart the name has to resolve.
-- Not proven on the real board yet: `.local` lookups, sharing port 5353 with the OTA responder, giving up a hung attempt, the Wi-Fi reset.
+- Not proven on the real board yet: finding the server again after its address changes, giving up a hung
+  attempt, the Wi-Fi reset. The `.local` lookup worked on 2026-12-30.
 - MQTT has no TLS: passwords cross the LAN in clear text.
 
 ## Reconnection
@@ -126,7 +127,7 @@ Asked for on 2026-12-29: no step on the router (its password is lost), so no res
   WSL and Hyper-V.
 - **Port 1883 is open to the home network (`LocalSubnet`), not to the board's address**, which has
   changed three times. The broker refuses anyone without a password and the ACL limits each user;
-  the Mac has served it the same way since the start.
+  the Mac served it the same way before.
 - **Not chosen: WSL in mirrored mode**, looked into on 2026-12-29 because it would remove the port
   forwarding. It does not help here: it lets WSL *look up* `.local` names, while the board needs the
   desktop to *answer*, which Windows does in either mode. Against it:
