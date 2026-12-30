@@ -31,13 +31,14 @@ async function freePort(): Promise<number> {
 const webPort = await freePort();
 const mqttPort = await freePort();
 const secret = () => randomBytes(16).toString('hex');
-const passwords = { server: secret(), fan: secret(), homeAssistant: secret() };
+const passwords = { server: secret(), fan: secret(), homeAssistant: secret(), electrowright: secret() };
 const mcpToken = randomBytes(24).toString('hex');
 const env = {
   ...process.env,
   MQTT_PASSWORD_SERVER: passwords.server,
   MQTT_PASSWORD_FAN: passwords.fan,
   MQTT_PASSWORD_HOME_ASSISTANT: '',
+  MQTT_PASSWORD_ELECTROWRIGHT: '',
   WEB_PORT: String(webPort),
   MQTT_PORT: String(mqttPort),
   WEB_BIND: '127.0.0.1',
@@ -86,10 +87,13 @@ try {
   step(`compose up (${project}, web ${webPort}, mqtt ${mqttPort})`);
   await compose('up', '-d', '--build', '--wait');
 
-  step('Home Assistant is optional: no password, no user');
+  step('Home Assistant and Electrowright are optional: no password, no user');
+  await assert.rejects(connect('electrowright', ''), /Not authorized/i);
+  await assert.rejects(connect('electrowright', passwords.electrowright), /Not authorized/i);
   await assert.rejects(connect('home-assistant', ''), /Not authorized/i);
   await assert.rejects(connect('home-assistant', passwords.homeAssistant), /Not authorized/i);
   env.MQTT_PASSWORD_HOME_ASSISTANT = passwords.homeAssistant;
+  env.MQTT_PASSWORD_ELECTROWRIGHT = passwords.electrowright;
   await compose('up', '-d', '--wait');
 
   sim = new SimBoard({ url: broker, username: 'fan', password: passwords.fan });
@@ -186,6 +190,47 @@ try {
   assert.equal(sim.speed, 1);
   await asHome.publishAsync(TOPIC.set, '0', { qos: 0 });
   await next(state({ speed: 0 }));
+
+  step('Electrowright user: hears the board, may only say that it is watching');
+  const asBench = await connect('electrowright', passwords.electrowright);
+  const bench: { topic: string; body: string; at: number }[] = [];
+  asBench.on('message', (topic, payload) => bench.push({ topic, body: payload.toString(), at: performance.now() }));
+  await asBench.subscribeAsync(['ew/#', 'home/#'], { qos: 1 });
+  await sleep(300);
+  // The rest is not retained, or is not for this user.
+  assert.deepEqual(bench.map((m) => m.topic).sort(), ['ew/fan/hello', TOPIC.availability]);
+  await asBench.publishAsync('ew/fan/watch', '{"lease_s":30}', { qos: 0 });
+  await sleep(300);
+  assert.equal(bench.at(-1)!.topic, 'ew/fan/live');
+  bench.length = 0;
+  for (const topic of [TOPIC.set, TOPIC.state, TOPIC.availability, DISCOVERY_TOPIC, 'ew/fan/hello', 'ew/fan/event', 'ew/other/watch']) {
+    await asBench.publishAsync(topic, '1', { qos: 1, retain: true });
+  }
+  await sleep(700);
+  assert.deepEqual([bench, sim.speed], [[], 0], 'a denied publish was delivered');
+
+  step('a relay reaches the mirror');
+  const delays: number[] = [];
+  for (const speed of ['1', '2', '1', '2', '1', '0']) {
+    const pin = speed === '2' ? 'D2' : 'D1';
+    const wanted = speed === '0' ? 1 : 0;
+    await asHome.publishAsync(TOPIC.set, speed, { qos: 0 });
+    while (sim.speed !== Number(speed)) await sleep(1);
+    const moved = performance.now();
+    const seen = () => bench.find(({ topic, body }) => {
+      const event = topic === 'ew/fan/event' ? JSON.parse(body) : {};
+      return event.pin === pin && event.value === wanted;
+    });
+    while (!seen()) {
+      assert.ok(performance.now() - moved < 2000, `${pin} never arrived`);
+      await sleep(1);
+    }
+    delays.push(Math.max(0, seen()!.at - moved));
+    bench.length = 0;
+  }
+  console.log(`e2e: relay to mirror, in this machine: ${Math.max(...delays).toFixed(1)} ms at most`);
+  assert.ok(Math.max(...delays) < 300);
+  await asBench.endAsync();
   await asHome.endAsync();
 
   step('password file lives in tmpfs');

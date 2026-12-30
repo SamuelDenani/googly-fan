@@ -26,7 +26,7 @@ const fakes = {
   network) if [ "$2" = inspect ]; then echo net-new; else [ -z "$FAKE_REFUSED" ]; fi ;;
   compose)
     case "$2" in
-      up) echo "PROFILES=$COMPOSE_PROFILES" >> "$LOG" ;;
+      up) echo "PROFILES=$COMPOSE_PROFILES" >> "$LOG"; echo "BENCH=$MQTT_PASSWORD_ELECTROWRIGHT" >> "$LOG" ;;
       exec) if [ -f "$LOG.joined" ]; then echo "$FAKE_NODE_AFTER"; else echo "$FAKE_NODE"; fi ;;
       run) [ -z "$FAKE_REFUSED" ] || exit 1; echo > "$LOG.joined" ;;
     esac ;;
@@ -35,6 +35,7 @@ esac`,
 shift
 export MQTT_PASSWORD_SERVER=s MQTT_PASSWORD_FAN=f
 [ -z "$FAKE_HOME_PASSWORD" ] || export MQTT_PASSWORD_HOME_ASSISTANT=h
+[ -z "$FAKE_BENCH_PASSWORD" ] || export MQTT_PASSWORD_ELECTROWRIGHT=e
 exec sh -c "$1"`,
   curl: 'printf %s "$FAKE_HTTP"',
   sudo: `if [ "$1" = test ]; then [ -n "$FAKE_CRED" ]; else exec "$@"; fi`,
@@ -70,6 +71,7 @@ function up(options: { os?: string; dotenv?: string; args?: string[]; env?: Reco
       FAKE_NODE_AFTER: '',
       FAKE_REFUSED: '',
       FAKE_HOME_PASSWORD: '',
+      FAKE_BENCH_PASSWORD: '',
       FAKE_HOME: '', // the network id its container is linked to, or `missing`
       POLL_SECONDS: '0',
       ...options.env,
@@ -119,8 +121,8 @@ test('Linux without the stored token: asks, and saves nothing', () => {
 });
 
 test('a secret in .env: refuses with the name, never the value', () => {
-  const names = ['MQTT_PASSWORD_SERVER', 'MQTT_PASSWORD_FAN', 'MQTT_PASSWORD_HOME_ASSISTANT', 'FAN_MCP_TOKEN', 'FAN_TUNNEL_TOKEN',
-    'FAN_OTA_PASSWORD', 'BWS_ACCESS_TOKEN'];
+  const names = ['MQTT_PASSWORD_SERVER', 'MQTT_PASSWORD_FAN', 'MQTT_PASSWORD_HOME_ASSISTANT', 'MQTT_PASSWORD_ELECTROWRIGHT',
+    'FAN_MCP_TOKEN', 'FAN_TUNNEL_TOKEN', 'FAN_OTA_PASSWORD', 'BWS_ACCESS_TOKEN'];
   const lines = names.flatMap((name) => [`${name}=s3cr3t`, `export ${name} = s3cr3t`, `\uFEFF${name}: s3cr3t`]);
   for (const line of lines) {
     const run = up({ dotenv: `${host}${line}\n` });
@@ -211,6 +213,13 @@ test('Home Assistant: a missing container or a refused link never fails the fan'
     assert.doesNotMatch(run.output, /ok: Home Assistant/);
     assert.match(run.output, /homeassistant container/);
   }
+});
+
+test('Electrowright: optional, and its password only ever comes from Bitwarden', () => {
+  const without = up({ dotenv: host, env: { MQTT_PASSWORD_ELECTROWRIGHT: 'from the terminal' } });
+  assert.equal(without.status, 0, without.output);
+  assert.match(without.calls, /^BENCH=$/m);
+  assert.match(up({ dotenv: host, env: { FAKE_BENCH_PASSWORD: '1' } }).calls, /^BENCH=e$/m);
 });
 
 test('macOS without .env behaves as before: Keychain, then a prompt', () => {

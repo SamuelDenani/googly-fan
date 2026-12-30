@@ -9,7 +9,7 @@ namespace {
 constexpr float kLow = 0;
 constexpr float kHigh = 1;
 
-constexpr ew::Identity kIdentity = {"fan", "googly-fan", "esp8266-nodemcu", "1.0.0"};
+constexpr ew::Identity kIdentity = {"fan", "googly-fan", "esp8266-nodemcu", "1.1.0"};
 
 constexpr ew::Pin kPins[FanDevice::kPinCount] = {
     {"D1", ew::Dir::Out, ew::Signal::Digital, kHigh, 0},

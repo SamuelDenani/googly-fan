@@ -1,0 +1,20 @@
+name: tmp bench
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+        working-directory: server
+      - run: npm ci --ignore-scripts
+        working-directory: vendor/electrowright
+      - run: timeout 100 ./vendor/electrowright/node_modules/.bin/tsx server/e2e/tmp-bench.ts

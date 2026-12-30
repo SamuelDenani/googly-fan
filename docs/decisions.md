@@ -55,6 +55,11 @@ the same C++ as WebAssembly instead of a second copy of the rules in TypeScript.
   speed. `/boots` counts every boot, for Electrowright.
 - **The relays are written in every loop**, as before, and not only when the core moves them: a failed OTA update
   leaves them released, and the next loop brings them back.
+- **The mirror has the lowest priority.** At most 4 of its messages wait for the broker's answer, and none goes out
+  with less than 10 KB of memory free, so a slow broker cannot take the memory that `home/fan/...` needs.
+- **The mirror tells raw levels, bounces included**, because a replay needs what the logic really read.
+- **What the mirror does not tell:** the relays that an OTA upload releases, since the upload blocks `loop()`. The
+  restart that follows shows as a new boot.
 - **Electrowright is a git submodule, on an exact commit.** PlatformIO cannot take a library from a folder inside a
   repository, and npm would bring the whole bench along.
 

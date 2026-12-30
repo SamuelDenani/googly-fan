@@ -28,6 +28,12 @@ constexpr char kDeviceId[] = "fan";
 constexpr char kTopicSet[] = "home/fan/speed/set";
 constexpr char kTopicState[] = "home/fan/speed/state";
 constexpr char kTopicAvailability[] = "home/fan/availability";
+// The rest of Electrowright's topics, ew/fan/..., come from the device itself.
+constexpr char kTopicWatch[] = "ew/fan/watch";
+// What the mirror may have on its way to the broker at once, and the memory it leaves alone:
+// the topics above come first. The rest waits in the device's queue.
+constexpr size_t kMaxInFlight = 4;
+constexpr uint32_t kMirrorMinHeap = 10240;
 constexpr uint32_t kWifiLogMs = 30000;
 constexpr uint8_t kMdnsAsks = 3;  // waits 1, 2 and 4 s for the answer
 // In the filesystem, not in EEPROM: that rewrites the whole sector that holds the broker settings.
@@ -46,6 +52,9 @@ int pendingSpeed = -1;
 bool mqttClosed = false;
 bool lookupDone = false;
 uint32_t lookupAddress = 0;  // 0: not found
+char watchText[128];
+size_t watchLength = 0;  // 0: none
+uint16_t inFlight[kMaxInFlight] = {};  // packet ids still not acknowledged; 0: free
 
 uintptr_t lookupId = 0;  // an answer to an older lookup is ignored
 uint8_t mdnsAsks = 0;       // questions sent in this lookup; 0: none waiting
@@ -104,18 +113,41 @@ void saveFlash(const ew::SavedState& saved) {
   if (!sameBoot) writeFile(kBootsFile, &flash.boot, sizeof(flash.boot));
 }
 
+uint16_t* freeSlot() {
+  for (uint16_t& id : inFlight) {
+    if (id == 0) return &id;
+  }
+  return nullptr;
+}
+
+bool mirrorHasRoom() {
+  return mqtt.connected() && freeSlot() != nullptr && ESP.getFreeHeap() >= kMirrorMinHeap;
+}
+
 // Does what the device asked for. The pins are not taken from here: loop() writes the relays every
 // time, which also brings them back after an update that failed halfway.
 void carryOut() {
   ew::Effect effect;
-  while (device.next(effect)) {
+  while (device.next(effect, mirrorHasRoom())) {
     if (effect.type == ew::Effect::Type::Save) saveFlash(*effect.saved);
+    if (effect.type != ew::Effect::Type::Publish) continue;
+    // Refused by the library, it is lost and shows as a gap: nothing here waits for the mirror.
+    const uint16_t id =
+        mqtt.publish(effect.topic, effect.qos, effect.retain, effect.payload, effect.length);
+    if (effect.qos > 0) *freeSlot() = id;
   }
 }
 
 void onMessage(char* topic, char* payload, AsyncMqttClientMessageProperties properties, size_t len,
                size_t index, size_t total) {
-  if (index != 0 || len != total || strcmp(topic, kTopicSet) != 0) return;
+  if (index != 0 || len != total) return;
+  if (strcmp(topic, kTopicWatch) == 0) {
+    if (properties.retain || len > sizeof(watchText)) return;
+    memcpy(watchText, payload, len);
+    watchLength = len;
+    return;
+  }
+  if (strcmp(topic, kTopicSet) != 0) return;
   const int speed = fan::parseCommand(properties.retain, payload, len);
   if (speed >= 0) pendingSpeed = speed;
 }
@@ -264,6 +296,11 @@ void setupMqtt() {
   mqtt.setWill(kTopicAvailability, 1, true, "offline");
   mqtt.onDisconnect([](AsyncMqttClientDisconnectReason) { mqttClosed = true; });
   mqtt.onMessage(onMessage);
+  mqtt.onPublish([](uint16_t acknowledged) {
+    for (uint16_t& id : inFlight) {
+      if (id == acknowledged) id = 0;
+    }
+  });
 }
 
 void mqttLoop(uint32_t now) {
@@ -276,6 +313,7 @@ void mqttLoop(uint32_t now) {
   } else if (mqtt.connected() && !broker.inSession()) {
     broker.accepted(now);
     subscribePending = true;
+    memset(inFlight, 0, sizeof(inFlight));  // a clean session acknowledges nothing from before
     Serial.printf("mqtt: %s\n", linkStatus().c_str());
   }
   mdnsLoop(now);
@@ -313,6 +351,7 @@ void mqttLoop(uint32_t now) {
   if (subscribePending && !device.settling()) {
     subscribePending = false;
     mqtt.subscribe(kTopicSet, 1);
+    mqtt.subscribe(kTopicWatch, 0);
     stateDirty = announceOnline = true;
   }
   // State goes out before "online", so nobody sees a stale state as current.
@@ -323,6 +362,11 @@ void mqttLoop(uint32_t now) {
   if (announceOnline && !stateDirty) {
     announceOnline = mqtt.publish(kTopicAvailability, 1, true, "online") == 0;
   }
+}
+
+// The mirror starts only after "online": the topics of the contract go out first.
+bool mirrorLinked() {
+  return broker.inSession() && mqtt.connected() && !subscribePending && !announceOnline;
 }
 
 void wifiLoop(uint32_t now) {
@@ -407,6 +451,11 @@ void loop() {
     const char value[] = {static_cast<char>('0' + pendingSpeed), '\0'};
     pendingSpeed = -1;
     device.input(ew::Event::command(fan::FanDevice::kSpeedCommand, value), now);
+  }
+  device.input(ew::Event::link(mirrorLinked()), now);
+  if (watchLength > 0) {
+    device.input(ew::Event::message(kTopicWatch, watchText, watchLength, false), now);
+    watchLength = 0;
   }
   device.tick(now);
   writeRelays(device.engaged());

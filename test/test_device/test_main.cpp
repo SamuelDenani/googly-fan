@@ -71,7 +71,7 @@ struct Board {
   }
   void carryOut() {
     ew::Effect effect;
-    while (device.next(effect)) {
+    while (device.next(effect, room)) {
       if (effect.type == ew::Effect::Type::SetPin) {
         relay[effect.pin] = static_cast<int>(effect.value);
         if (relay[0] == kLow && relay[1] == kLow) everBoth = true;
@@ -103,6 +103,7 @@ struct Board {
   ew::SavedState saved{};
   int relay[2] = {kHigh, kHigh};
   bool everBoth = false;
+  bool room = true;  // to send
   int published = 0;
 };
 
@@ -115,10 +116,10 @@ uint32_t roll(uint32_t below) {
 }  // namespace
 
 // Thousands of boots, some too short to be stable, with presses, bounces, holds, the switch and
-// commands at random moments.
+// commands at random moments. Meanwhile the mirror comes, goes and jams, and none of that shows.
 void test_does_what_the_old_loop_did() {
   Flash oldFlash, newFlash;
-  int moves = 0, holds = 0, guarded = 0;
+  int moves = 0, holds = 0, guarded = 0, published = 0;
   for (int boot = 0; boot < 3000; ++boot) {
     OldLoop before(oldFlash);
     Board after(newFlash);
@@ -130,6 +131,12 @@ void test_does_what_the_old_loop_did() {
     uint32_t buttonAt = 200 + roll(3000), latchAt = roll(9000), commandAt = roll(9000);
     while (now < end) {
       now += 1 + roll(12);
+      if (roll(200) == 0) after.device.input(ew::Event::link(roll(3) != 0), now);
+      if (roll(50) == 0) after.room = roll(3) != 0;
+      if (roll(500) == 0) {
+        const char watch[] = "{\"lease_s\":30}";
+        after.device.input(ew::Event::message("ew/fan/watch", watch, sizeof(watch) - 1, false), now);
+      }
       int pending = -1;
       if (now >= buttonAt) {
         button = !button;
@@ -158,7 +165,9 @@ void test_does_what_the_old_loop_did() {
       TEST_ASSERT_EQUAL_MEMORY(oldFlash.data, newFlash.data, sizeof(oldFlash.data));
     }
     TEST_ASSERT_FALSE(after.everBoth);
+    published += after.published;
   }
+  TEST_ASSERT_GREATER_THAN(10000, published);
   // The walk went through what matters.
   TEST_ASSERT_GREATER_THAN(10000, moves);
   TEST_ASSERT_GREATER_THAN(100, holds);
@@ -203,11 +212,37 @@ void test_the_first_reading_commands_nothing() {
   TEST_ASSERT_EQUAL(0, board.device.savedSpeed());
 }
 
+// A day with no broker: the speed stays, the button works, and what happened is told later.
+void test_an_outage_only_delays_the_telling() {
+  Flash flash;
+  Board board(flash);
+  board.command(2, 1);
+  for (uint32_t now = 1; now < 86400000u; now += now < 60100 ? 50 : 10000) {
+    board.loop(kHigh, kHigh, -1, now);
+    if (now > 1000) TEST_ASSERT_EQUAL(2, board.engaged());
+  }
+  const int writes = flash.writes;
+  board.loop(kLow, kHigh, -1, 86400000u);
+  board.loop(kLow, kHigh, -1, 86400040u);
+  board.loop(kHigh, kHigh, -1, 86400100u);
+  board.loop(kHigh, kHigh, -1, 86400140u);
+  board.loop(kHigh, kHigh, -1, 86400640u);
+  TEST_ASSERT_EQUAL(0, board.engaged());
+  TEST_ASSERT_EQUAL(writes + 1, flash.writes);
+  TEST_ASSERT_EQUAL(0, board.published);
+  board.device.input(ew::Event::link(true), 86400700u);
+  board.carryOut();
+  // hello, boot, both inputs, the command, the relay on, the press in and out, the relay off, the
+  // link and the state of the four pins.
+  TEST_ASSERT_EQUAL(14, board.published);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_does_what_the_old_loop_did);
   RUN_TEST(test_a_new_command_replaces_one_not_yet_taken);
   RUN_TEST(test_other_commands_are_ignored);
   RUN_TEST(test_the_first_reading_commands_nothing);
+  RUN_TEST(test_an_outage_only_delays_the_telling);
   return UNITY_END();
 }
