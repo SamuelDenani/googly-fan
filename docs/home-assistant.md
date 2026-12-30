@@ -29,8 +29,8 @@ Só depois que a placa já estiver no desktop ([homelab.md](homelab.md), até o 
    Deve terminar com `ok: Home Assistant can reach the broker at fan-broker, port 1883, user home-assistant` (com o
    perfil `tailnet`, vem mais a linha dele). Se recusar com `another copy already answers`, o túnel ainda está no Mac:
    termine a mudança antes.
-3. **Tela do Home Assistant:** **Configurações > Dispositivos e serviços > Adicionar integração**, procure `MQTT` e
-   preencha. O resto fica como veio:
+3. **Tela do Home Assistant:** **Configurações > Dispositivos e serviços > Adicionar integração**. Procure `MQTT`, toque
+   nele e, na lista que abre, no `MQTT` que tem um **+**. Preencha e toque em **Enviar**. O resto fica como veio:
 
    | Campo | Valor |
    |---|---|
@@ -39,8 +39,8 @@ Só depois que a placa já estiver no desktop ([homelab.md](homelab.md), até o 
    | Usuário | `home-assistant` |
    | Senha | a do passo 1 |
 
-   O "Ventilador" aparece sozinho na integração. Abra e escolha a **Área** dele, para ficar junto da luz. Volta atrás:
-   apague a integração MQTT.
+   A tela seguinte já mostra o "Ventilador" e pede a **Área**: escolha a mesma da luz. Volta atrás: apague a integração
+   MQTT.
 
 O Home Assistant expõe ventiladores aos assistentes por padrão. Então o Claude passa a ver e mandar neste pela
 ponte, como na luz. Para tirar: **Configurações > Assistentes de voz > Expor**.
