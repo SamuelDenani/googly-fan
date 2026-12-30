@@ -55,7 +55,7 @@ would keep disconnecting each other.
 | Variable | Default | Where |
 |---|---|---|
 | `MQTT_PASSWORD_SERVER`, `MQTT_PASSWORD_FAN` | none (required) | Bitwarden Secrets Manager |
-| `MQTT_PASSWORD_HOME_ASSISTANT` | none (no such user) | Bitwarden Secrets Manager |
+| `MQTT_PASSWORD_HOME_ASSISTANT`, `MQTT_PASSWORD_ELECTROWRIGHT` | none (no such user) | Bitwarden Secrets Manager |
 | `ALLOWED_HOSTS` | empty | extra host names, comma separated |
 | `WEB_PORT`, `MQTT_PORT` | 8790, 1883 | host ports (compose) |
 | `WEB_BIND`, `MQTT_BIND` | 0.0.0.0 | host addresses (compose) |

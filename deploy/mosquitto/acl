@@ -3,6 +3,10 @@ user fan
 topic read home/fan/speed/set
 topic write home/fan/speed/state
 topic write home/fan/availability
+topic write ew/fan/hello
+topic write ew/fan/event
+topic write ew/fan/live
+topic read ew/fan/watch
 
 user server
 topic write home/fan/speed/set
@@ -15,3 +19,10 @@ topic write home/fan/speed/set
 topic read home/fan/speed/state
 topic read home/fan/availability
 topic read homeassistant/fan/googly_fan/config
+
+user electrowright
+topic read ew/fan/hello
+topic read ew/fan/event
+topic read ew/fan/live
+topic read home/fan/availability
+topic write ew/fan/watch

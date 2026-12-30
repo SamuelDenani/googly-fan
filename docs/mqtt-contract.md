@@ -10,6 +10,11 @@ Device id: `fan` (MQTT client id and default MQTT username of the board).
 | `home/fan/speed/state` | board -> server, Home Assistant | `0`, `1` or `2` | 1 | yes |
 | `home/fan/availability` | board -> server, Home Assistant | `online` or `offline` | 1 | yes |
 | `homeassistant/fan/googly_fan/config` | server -> Home Assistant | JSON, `server/src/home-assistant.ts` | 1 | yes |
+| `ew/fan/hello`, `ew/fan/event`, `ew/fan/live` | board -> Electrowright | JSON | 1, 1, 0 | yes, no, no |
+| `ew/fan/watch` | Electrowright -> board | JSON | 0 | no |
+
+The `ew/fan` topics are the live mirror of [Electrowright](electrowright.md), and their format is its
+[protocol](../vendor/electrowright/docs/protocol.md). They only tell: nothing there moves a relay.
 
 The payloads of the `home/fan` topics are plain ASCII, exactly one of the listed values: no spaces, no newline, no JSON.
 
@@ -37,6 +42,8 @@ The payloads of the `home/fan` topics are plain ASCII, exactly one of the listed
   gives each attempt 20 s, so a broker that comes back is found within about 80 s. A Wi-Fi that comes
   back is used at once.
 - The broker may be saved as an IP or as a name, looked up again on every attempt.
+- The mirror goes out after `online`, and never holds anything else up. With no room to send, or no broker, its
+  events wait in a queue of 64, and the oldest is lost first. Its `D1` and `D2` are levels: `0` is engaged.
 - Latching switch on D5: closing it requests `1`, opening it requests `0`. Only a change of
   position counts (not the position at power-up); in between, the app, MCP and button decide, so
   the switch position may disagree with the speed.
@@ -66,6 +73,7 @@ retained `online`; the board republishes when it reconnects.
 
 | User | Password secret | Can |
 |---|---|---|
-| `fan` | `MQTT_PASSWORD_FAN` | read `home/fan/speed/set`; write `state`, `availability` |
+| `fan` | `MQTT_PASSWORD_FAN` | read `home/fan/speed/set`, `ew/fan/watch`; write `state`, `availability`, `ew/fan/hello`, `ew/fan/event`, `ew/fan/live` |
 | `server` | `MQTT_PASSWORD_SERVER` | write `home/fan/speed/set`, `homeassistant/fan/googly_fan/config`; read `state`, `availability` |
 | `home-assistant` | `MQTT_PASSWORD_HOME_ASSISTANT` (optional: without it, no such user) | write `home/fan/speed/set`; read `state`, `availability`, `homeassistant/fan/googly_fan/config` |
+| `electrowright` | `MQTT_PASSWORD_ELECTROWRIGHT` (optional: without it, no such user) | read `ew/fan/hello`, `ew/fan/event`, `ew/fan/live`, `availability`; write `ew/fan/watch` |

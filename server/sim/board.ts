@@ -19,6 +19,7 @@ export interface SimOptions {
   flash?: Saved;
 }
 
+const WATCH = 'ew/fan/watch';
 const BUTTON = 'D3';
 const SWITCH = 'D5';
 /** Active LOW, and the button and the switch pull to GND. */
@@ -78,6 +79,10 @@ export class SimBoard {
     this.#client.on('error', (error) => this.#log(`mqtt: ${error.message}`));
     this.#client.on('message', (topic, payload, packet) => {
       const text = payload.toString();
+      if (topic === WATCH) {
+        this.#catchUp();
+        return this.#carryOut(this.#fan.message(topic, text, packet.retain, this.#now));
+      }
       if (topic !== TOPIC.set || packet.retain || parseSpeed(text) === null) return this.#log(`ignored message on ${topic}`);
       this.#catchUp();
       this.#carryOut(this.#fan.command('speed', text, this.#now));
@@ -130,6 +135,8 @@ export class SimBoard {
       const { pin, level } = this.#hand.shift()!;
       this.#carryOut(this.#fan.pin(pin, level, now));
     }
+    // Told only after "online", so the topics of the contract go out first.
+    this.#carryOut(this.#fan.link(this.#inSession, now));
     const before = this.speed;
     this.#carryOut(this.#fan.tick(now));
     if (this.speed !== before) this.#log(this.speed ? `speed ${this.speed}` : 'relays off');
@@ -138,14 +145,20 @@ export class SimBoard {
   }
 
   #carryOut(effects: Effect[]) {
-    for (const effect of effects) if (effect.type === 'save') this.flash = effect.saved;
+    for (const effect of effects) {
+      if (effect.type === 'save') this.flash = effect.saved;
+      if (effect.type === 'publish' && this.#client.connected) {
+        const { topic, payload, qos, retain } = effect;
+        this.#client.publish(topic, payload, { qos: qos === 1 ? 1 : 0, retain });
+      }
+    }
   }
 
   /** Order from the contract: a restored speed engages first, then subscribe, publish state, then online. */
   #tell() {
     if (this.#joining && !this.#fan.call('fan_settling')) {
       this.#joining = false;
-      this.#client.subscribe(TOPIC.set, { qos: 1 }, (error) => {
+      this.#client.subscribe({ [TOPIC.set]: { qos: 1 }, [WATCH]: { qos: 0 } }, (error) => {
         if (error) return this.#log(`subscribe failed: ${error.message}`);
         this.#inSession = true;
         this.#publish(TOPIC.state, String(this.speed));

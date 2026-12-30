@@ -115,6 +115,79 @@ test('a fourth power cut in a row leaves it off until a command, like the real b
   await eventually(() => board.speed === 1);
 });
 
+type Told = Record<string, unknown>;
+
+/** What the mirror of Electrowright hears, as docs/protocol.md of that repository describes it. */
+async function listen() {
+  const heard: { topic: string; body: Told; retain: boolean }[] = [];
+  broker.aedes.on('publish', ({ topic, payload, retain }) => {
+    if (/^ew\/fan\/(hello|event|live)$/.test(topic)) heard.push({ topic, body: JSON.parse(payload.toString()) as Told, retain });
+  });
+  const events = () => heard.filter((m) => m.topic === 'ew/fan/event').map((m) => m.body);
+  const pins = (pin: string) => events().filter((e) => e.pin === pin).map((e) => e.value);
+  return { heard, events, pins };
+}
+
+test('tells the mirror who it is, then every input, command and relay, in order', async () => {
+  const { heard, events, pins } = await listen();
+  const board = await boot(50);
+  await eventually(() => pins('D5').length === 2); // as first read, and again after the hello
+  assert.deepEqual(heard[0], {
+    topic: 'ew/fan/hello',
+    retain: true,
+    body: {
+      proto: 1, kind: 'googly-fan', board: 'esp8266-nodemcu', firmware: '1.1.0', boot: 2,
+      pins: [
+        { pin: 'D1', dir: 'out', signal: 'digital' }, { pin: 'D2', dir: 'out', signal: 'digital' },
+        { pin: 'D3', dir: 'in', signal: 'digital' }, { pin: 'D5', dir: 'in', signal: 'digital' },
+      ],
+    },
+  });
+  // Levels: the relays are active LOW and nobody touches the button or the switch.
+  assert.deepEqual(['D1', 'D2', 'D3', 'D5'].map((pin) => pins(pin).at(-1)), [1, 1, 1, 1]);
+
+  await command('1');
+  await eventually(() => pins('D1').at(-1) === 0);
+  board.press();
+  await eventually(() => pins('D2').at(-1) === 0);
+  assert.deepEqual(pins('D1').slice(-2), [0, 1], 'speed 1 is released before speed 2');
+  assert.deepEqual(pins('D3').slice(-2), [0, 1], 'the press');
+  assert.deepEqual(events().filter((e) => e.type === 'command').map((e) => [e.name, e.value]), [['speed', '1']]);
+  assert.deepEqual(events().map((e) => e.seq), events().map((_, i) => i), 'nothing lost, nothing twice');
+});
+
+test('without the broker the fan goes on, and tells what happened afterwards', async () => {
+  const { events, pins } = await listen();
+  sim = new SimBoard({ url: broker.url, deadTimeMs: 20, reconnectMs: 400 });
+  const board = sim;
+  await eventually(() => reported(TOPIC.availability).includes('online'));
+  await command('2');
+  await eventually(() => pins('D2').at(-1) === 0);
+  const before = events().length;
+  broker.dropClients();
+  await eventually(() => reported(TOPIC.availability).at(-1) === 'offline');
+  assert.equal(board.speed, 2, 'losing the broker moved a relay');
+  board.press(); // 2 -> 0
+  await eventually(() => board.speed === 0);
+  assert.equal(events().length, before, 'told with no broker');
+  await eventually(() => pins('D2').at(-1) === 1);
+  assert.deepEqual(events().filter((e) => e.type === 'link').map((e) => e.up), [true, false, true]);
+  assert.deepEqual(events().map((e) => e.seq), events().map((_, i) => i));
+});
+
+test('live goes out only while someone watches, and a retained watch does not count', async () => {
+  const { heard } = await listen();
+  const lives = () => heard.filter((m) => m.topic === 'ew/fan/live').map((m) => m.body.samples);
+  await server.publishAsync('ew/fan/watch', '{"lease_s":30}', { retain: true }); // waiting for the board
+  await boot(20);
+  await server.publishAsync('ew/fan/watch', 'nonsense');
+  await sleep(200);
+  assert.deepEqual(lives(), []);
+  await server.publishAsync('ew/fan/watch', '{"lease_s":30}');
+  await eventually(() => lives().length > 0);
+  assert.deepEqual(lives()[0], ['D1', 'D2', 'D3', 'D5'].map((pin) => ({ pin, value: 1 })));
+});
+
 test('dying without goodbye triggers the retained last will', async () => {
   const board = await boot();
   await board.stop();
