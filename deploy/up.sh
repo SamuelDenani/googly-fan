@@ -14,6 +14,8 @@
 #        COMPOSE_PROFILES  tunnel publishes /mcp (needs FAN_MCP_TOKEN, FAN_TUNNEL_TOKEN)
 #                          tailnet puts the panel at https://fan.<tailnet>.ts.net (shows a login link once)
 #        ALLOWED_HOSTS WEB_PORT MQTT_PORT WEB_BIND MQTT_BIND
+# Home Assistant: with MQTT_PASSWORD_HOME_ASSISTANT in Bitwarden, its container can reach the broker
+#        (docs/home-assistant.md).
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -35,7 +37,7 @@ for arg in "$@"; do
 done
 
 # Only the name is printed, never the value.
-secrets='MQTT_PASSWORD_SERVER|MQTT_PASSWORD_FAN|FAN_MCP_TOKEN|FAN_TUNNEL_TOKEN|FAN_OTA_PASSWORD|BWS_ACCESS_TOKEN'
+secrets='MQTT_PASSWORD_SERVER|MQTT_PASSWORD_FAN|MQTT_PASSWORD_HOME_ASSISTANT|FAN_MCP_TOKEN|FAN_TUNNEL_TOKEN|FAN_OTA_PASSWORD|BWS_ACCESS_TOKEN'
 if [ -f .env ]; then
   found=$(grep -v '^[[:space:]]*#' .env | grep -oE "($secrets)[[:space:]]*[=:]" | head -n 1 || true)
   if [ -n "$found" ]; then
@@ -87,7 +89,7 @@ if $reset_token && has_keychain; then
 fi
 
 # A value left over in this terminal must not pass for one that came from Bitwarden.
-unset MQTT_PASSWORD_SERVER MQTT_PASSWORD_FAN FAN_MCP_TOKEN FAN_TUNNEL_TOKEN
+unset MQTT_PASSWORD_SERVER MQTT_PASSWORD_FAN MQTT_PASSWORD_HOME_ASSISTANT FAN_MCP_TOKEN FAN_TUNNEL_TOKEN
 
 save=false
 from_creds=false
@@ -114,6 +116,8 @@ if $hold && has_profile tunnel; then
   # Created with its token now, so starting it later needs neither Bitwarden nor sudo.
   start="$start --scale tunnel=0 && docker compose create tunnel"
 fi
+# Only bws knows whether the optional password exists.
+start="$start && { [ -z \"\${MQTT_PASSWORD_HOME_ASSISTANT:-}\" ] || ./home-assistant-link.sh; }"
 
 # bws removes BWS_ACCESS_TOKEN from the environment of the command it runs.
 bws run ${BWS_PROJECT_ID:+--project-id "$BWS_PROJECT_ID"} -- "$check && $start" || {

@@ -22,6 +22,8 @@ const fakes = {
   uname: 'echo "$FAKE_OS"',
   docker: `case "$1" in
   ps) [ -z "$FAKE_TUNNEL_HERE" ] || echo abc123 ;;
+  inspect) [ -n "$FAKE_HOME_NETWORKS" ] && echo "$FAKE_HOME_NETWORKS" ;;
+  network) [ -z "$FAKE_REFUSED" ] ;;
   compose)
     case "$2" in
       up) echo "PROFILES=$COMPOSE_PROFILES" >> "$LOG" ;;
@@ -32,6 +34,7 @@ esac`,
   bws: `while [ "$1" != -- ]; do shift; done
 shift
 export MQTT_PASSWORD_SERVER=s MQTT_PASSWORD_FAN=f
+[ -z "$FAKE_HOME_PASSWORD" ] || export MQTT_PASSWORD_HOME_ASSISTANT=h
 exec sh -c "$1"`,
   curl: 'printf %s "$FAKE_HTTP"',
   sudo: `if [ "$1" = test ]; then [ -n "$FAKE_CRED" ]; else exec "$@"; fi`,
@@ -50,7 +53,7 @@ function up(options: { os?: string; dotenv?: string; args?: string[]; env?: Reco
     writeFileSync(join(bin, name), `#!/bin/sh\necho "${name} $*" >> "$LOG"\n${body}\n`);
     chmodSync(join(bin, name), 0o755);
   }
-  for (const script of ['up.sh', 'tailnet-login.sh']) {
+  for (const script of ['up.sh', 'tailnet-login.sh', 'home-assistant-link.sh']) {
     copyFileSync(join(import.meta.dirname, '../../deploy', script), join(dir, script));
   }
   if (options.dotenv !== undefined) writeFileSync(join(dir, '.env'), options.dotenv);
@@ -66,6 +69,8 @@ function up(options: { os?: string; dotenv?: string; args?: string[]; env?: Reco
       FAKE_NODE: '',
       FAKE_NODE_AFTER: '',
       FAKE_REFUSED: '',
+      FAKE_HOME_PASSWORD: '',
+      FAKE_HOME_NETWORKS: '{"bridge":{}}',
       POLL_SECONDS: '0',
       ...options.env,
     },
@@ -114,7 +119,7 @@ test('Linux without the stored token: asks, and saves nothing', () => {
 });
 
 test('a secret in .env: refuses with the name, never the value', () => {
-  const names = ['MQTT_PASSWORD_SERVER', 'MQTT_PASSWORD_FAN', 'FAN_MCP_TOKEN', 'FAN_TUNNEL_TOKEN',
+  const names = ['MQTT_PASSWORD_SERVER', 'MQTT_PASSWORD_FAN', 'MQTT_PASSWORD_HOME_ASSISTANT', 'FAN_MCP_TOKEN', 'FAN_TUNNEL_TOKEN',
     'FAN_OTA_PASSWORD', 'BWS_ACCESS_TOKEN'];
   const lines = names.flatMap((name) => [`${name}=s3cr3t`, `export ${name} = s3cr3t`, `\uFEFF${name}: s3cr3t`]);
   for (const line of lines) {
@@ -179,6 +184,31 @@ test('tailnet: a link not used, or a taken name, fails and leaves the service ru
   const taken = up({ dotenv: tailnet, env: { FAKE_NODE: node('Running', 'fan-1.example.ts.net.') } });
   assert.equal(taken.status, 1);
   assert.match(taken.output, /joined as 'fan-1'/);
+});
+
+test('Home Assistant: its container is touched only when the password exists', () => {
+  const connect = /^docker network connect googly-fan_home-assistant homeassistant$/m;
+  const leftover = up({ dotenv: host, env: { MQTT_PASSWORD_HOME_ASSISTANT: 'from the terminal' } });
+  assert.equal(leftover.status, 0, leftover.output);
+  assert.doesNotMatch(leftover.calls, /homeassistant/);
+  const linked = up({ dotenv: host, env: { FAKE_HOME_PASSWORD: '1' } });
+  assert.match(linked.calls, connect);
+  assert.match(linked.output, /ok: Home Assistant can reach the broker at fan-broker/);
+  const held = up({ dotenv: host, env: { FAKE_HOME_PASSWORD: '1' }, args: ['--hold-tunnel'] });
+  assert.match(held.calls, /compose create tunnel$[^]*network connect/m);
+  const already = up({ dotenv: host, env: { FAKE_HOME_PASSWORD: '1', FAKE_HOME_NETWORKS: '{"googly-fan_home-assistant":{}}' } });
+  assert.match(already.output, /ok: Home Assistant/);
+  assert.doesNotMatch(already.calls, /network connect/);
+});
+
+test('Home Assistant: a missing container or a refused link never fails the fan', () => {
+  for (const [name, value] of [['FAKE_HOME_NETWORKS', ''], ['FAKE_REFUSED', '1']] as const) {
+    const run = up({ dotenv: host, env: { FAKE_HOME_PASSWORD: '1', [name]: value } });
+    assert.equal(run.status, 0, run.output);
+    assert.ok(run.started);
+    assert.doesNotMatch(run.output, /ok: Home Assistant/);
+    assert.match(run.output, /homeassistant container/);
+  }
 });
 
 test('macOS without .env behaves as before: Keychain, then a prompt', () => {

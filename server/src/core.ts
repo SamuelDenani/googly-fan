@@ -1,6 +1,7 @@
 // The one place that knows the fan: used by both the web interface and MCP.
 import mqtt, { type MqttClient } from 'mqtt';
 import { type Speed, TOPIC, parseSpeed } from './contract.ts';
+import { DISCOVERY_TOPIC, discovery } from './home-assistant.ts';
 
 export interface FanSnapshot {
   brokerUp: boolean;
@@ -67,6 +68,8 @@ export class Fan {
       queueQoSZero: false,
     });
     this.#client.on('connect', () => {
+      // On every connection, because the broker forgets it when it restarts.
+      this.#client.publish(DISCOVERY_TOPIC, JSON.stringify(discovery), { qos: 1, retain: true });
       this.#client.subscribe([TOPIC.state, TOPIC.availability], { qos: 1 }, (error) => {
         if (error) return console.error('mqtt subscribe failed:', error.message);
         this.#brokerUp = true;

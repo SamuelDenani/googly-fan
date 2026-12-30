@@ -14,6 +14,7 @@ nvim ~/Code/googly-fan/docs/homelab.md
 | Painel no celular | `https://fan.<tailnet>.ts.net`, só tailnet, sem porta |
 | MCP de fora | `https://fan.samueldenani.com/mcp`, com token, pelo túnel próprio |
 | Broker MQTT | mesmo compose, porta 1883 |
+| Home Assistant | container à parte, ligado só ao broker: [home-assistant.md](home-assistant.md) |
 | Placa → broker | Windows:1883 → WSL, pela tarefa `lan-forward-1883` ([homelab-ponte, docs/desktop.md](https://github.com/SamuelDenani/homelab-ponte/blob/main/docs/desktop.md)) |
 
 Nenhum passo usa o roteador e nada depende de IP fixo (decidido em 29/12):

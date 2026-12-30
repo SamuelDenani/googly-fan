@@ -13,6 +13,12 @@ services:
     environment:
       MQTT_PASSWORD_SERVER: ${MQTT_PASSWORD_SERVER:-}
       MQTT_PASSWORD_FAN: ${MQTT_PASSWORD_FAN:-}
+      # Optional: without it there is no Home Assistant user.
+      MQTT_PASSWORD_HOME_ASSISTANT: ${MQTT_PASSWORD_HOME_ASSISTANT:-}
+    networks:
+      default: {}
+      home-assistant:
+        aliases: [fan-broker]
     ports:
       - "${MQTT_BIND:-0.0.0.0}:${MQTT_PORT:-1883}:1883"
     volumes:
@@ -101,3 +107,6 @@ volumes:
 
 networks:
   tunnel: {}
+  # Only the broker is in it. up.sh connects the Home Assistant container, which runs outside this file.
+  home-assistant:
+    internal: true

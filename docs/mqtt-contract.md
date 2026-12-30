@@ -6,11 +6,12 @@ Device id: `fan` (MQTT client id and default MQTT username of the board).
 
 | Topic | Direction | Payload | QoS | Retain |
 |---|---|---|---|---|
-| `home/fan/speed/set` | server -> board | `0`, `1` or `2` | 1 | **no** |
-| `home/fan/speed/state` | board -> server | `0`, `1` or `2` | 1 | yes |
-| `home/fan/availability` | board -> server | `online` or `offline` | 1 | yes |
+| `home/fan/speed/set` | server, Home Assistant -> board | `0`, `1` or `2` | 1 (Home Assistant: 0) | **no** |
+| `home/fan/speed/state` | board -> server, Home Assistant | `0`, `1` or `2` | 1 | yes |
+| `home/fan/availability` | board -> server, Home Assistant | `online` or `offline` | 1 | yes |
+| `homeassistant/fan/googly_fan/config` | server -> Home Assistant | JSON, `server/src/home-assistant.ts` | 1 | yes |
 
-Payloads are plain ASCII, exactly one of the listed values: no spaces, no newline, no JSON.
+The payloads of the `home/fan` topics are plain ASCII, exactly one of the listed values: no spaces, no newline, no JSON.
 
 ## Board behaviour
 - Every commanded speed (app, MCP, button, switch) is saved in flash when it changes. An off the
@@ -46,6 +47,16 @@ Payloads are plain ASCII, exactly one of the listed values: no spaces, no newlin
   Anything else is "offline / unknown".
 - Refuses commands while offline.
 - "Confirmed" means `state` came back from the board with the requested value (timeout 3 s).
+- Announces the fan to Home Assistant on every connection (MQTT discovery), because the broker forgets it.
+
+## Home Assistant behaviour
+Set by the discovery message; a real one was tried against it.
+- Off is `0`, speed 1 is 50%, speed 2 is 100%. "On" without a speed repeats the current one, or `1` when off.
+- "On" with a speed sends two commands: "on", then the speed. The second replaces the first.
+- Commands are not retained, and go with QoS 0: its MQTT client keeps QoS 1 messages and sends them after
+  reconnecting, which could switch the fan on long after somebody asked.
+- Never publishes `set` by itself when it, the broker or the server starts.
+- `offline` or a lost broker makes the fan unavailable, and it then refuses commands.
 
 ## Broker
 Mosquitto, no anonymous access, persistence **off**: after a broker restart there is no stale
@@ -54,4 +65,5 @@ retained `online`; the board republishes when it reconnects.
 | User | Password secret | Can |
 |---|---|---|
 | `fan` | `MQTT_PASSWORD_FAN` | read `home/fan/speed/set`; write `state`, `availability` |
-| `server` | `MQTT_PASSWORD_SERVER` | write `home/fan/speed/set`; read `state`, `availability` |
+| `server` | `MQTT_PASSWORD_SERVER` | write `home/fan/speed/set`, `homeassistant/fan/googly_fan/config`; read `state`, `availability` |
+| `home-assistant` | `MQTT_PASSWORD_HOME_ASSISTANT` (optional: without it, no such user) | write `home/fan/speed/set`; read `state`, `availability`, `homeassistant/fan/googly_fan/config` |
