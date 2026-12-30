@@ -13,7 +13,19 @@ placa → broker (ew/fan/...) → servidor do Electrowright → bancada
 
 **Estado em 30/12:** só o código. Nada foi gravado na placa nem posto no desktop, e o ventilador funciona igual sem isto.
 
-## Ligar
+## Simular, sem placa e sem broker
+
+Já funciona: a bancada roda a lógica do ventilador, a mesma da placa. Suba o servidor do Electrowright assim, na pasta dele, e
+escolha o firmware `fan` no modo Simulado:
+
+```sh
+env ELECTROWRIGHT_FIRMWARE_DIR=$HOME/Code/googly-fan/server/sim npm start
+```
+
+Ela precisa da ligação de verdade desenhada: `D1` no `IN1` e `D2` no `IN2` do módulo de relés, com `VCC` e `GND`, e o botão do
+`D3` ao `G`. Nada disso alcança o ventilador.
+
+## Ver ao vivo
 
 Nesta ordem. Cada passo pode ficar para outro dia: sem o seguinte, nada quebra.
 
@@ -61,5 +73,6 @@ Nesta ordem. Cada passo pode ficar para outro dia: sem o seguinte, nada quebra.
 
 ## O que falta medir
 
-A meta é o relé aparecer na bancada em até 300 ms na rede de casa. Com a placa simulada e o broker de verdade na mesma máquina,
-o teste de ponta a ponta mede só o caminho pelo broker, sem Wi-Fi, e escreve o número no log. O da casa sai depois do passo 4.
+A meta é o relé aparecer na bancada em até 300 ms na rede de casa. Em 30/12, numa máquina só, sem Wi-Fi e com a placa
+simulada, deu até 1 ms no broker de verdade (o `npm run e2e` mede e escreve no log) e até 3 ms com o código da bancada. O número
+de casa sai depois do passo 4.
