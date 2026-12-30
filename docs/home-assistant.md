@@ -14,9 +14,13 @@ Home Assistant (container) → rede googly-fan_home-assistant, sem saída → br
 O servidor anuncia o ventilador pelo próprio broker ([MQTT discovery](https://www.home-assistant.io/integrations/mqtt/#mqtt-discovery)),
 e o Home Assistant fala direto com a placa, nos tópicos de [mqtt-contract.md](mqtt-contract.md). O firmware não muda.
 
+**Estado em 30/12:** ligado. O Home Assistant do desktop lista o ventilador, com a velocidade que a placa informa. Falta ver
+um comando saindo dele: o ensaio com comandos foi com a placa simulada.
+
 ## Ligar
 
-Só depois que a placa já estiver no desktop ([homelab.md](homelab.md), até o passo 4). Sem estes passos, nada muda.
+Para refazer, por exemplo em outro desktop. A placa já precisa estar nele ([homelab.md](homelab.md), "Preparar outro
+desktop"). Sem estes passos, nada muda.
 
 1. **Bitwarden, no site:** no projeto `googly-fan`, crie o segredo `MQTT_PASSWORD_HOME_ASSISTANT`, gerado lá mesmo, só
    letras e números, até 64. Volta atrás: apague o segredo e repita o passo 2.
