@@ -8,3 +8,10 @@ user server
 topic write home/fan/speed/set
 topic read home/fan/speed/state
 topic read home/fan/availability
+topic write homeassistant/fan/googly_fan/config
+
+user home-assistant
+topic write home/fan/speed/set
+topic read home/fan/speed/state
+topic read home/fan/availability
+topic read homeassistant/fan/googly_fan/config

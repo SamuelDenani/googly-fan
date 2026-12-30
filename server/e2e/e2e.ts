@@ -14,6 +14,7 @@ import mqtt from 'mqtt';
 import WebSocket from 'ws';
 import { SimBoard } from '../sim/board.ts';
 import { TOPIC } from '../src/contract.ts';
+import { DISCOVERY_TOPIC, discovery } from '../src/home-assistant.ts';
 
 const run = promisify(execFile);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -29,12 +30,14 @@ async function freePort(): Promise<number> {
 
 const webPort = await freePort();
 const mqttPort = await freePort();
-const passwords = { server: randomBytes(16).toString('hex'), fan: randomBytes(16).toString('hex') };
+const secret = () => randomBytes(16).toString('hex');
+const passwords = { server: secret(), fan: secret(), homeAssistant: secret() };
 const mcpToken = randomBytes(24).toString('hex');
 const env = {
   ...process.env,
   MQTT_PASSWORD_SERVER: passwords.server,
   MQTT_PASSWORD_FAN: passwords.fan,
+  MQTT_PASSWORD_HOME_ASSISTANT: '',
   WEB_PORT: String(webPort),
   MQTT_PORT: String(mqttPort),
   WEB_BIND: '127.0.0.1',
@@ -82,6 +85,12 @@ const mcp = new Client({ name: 'e2e', version: '1' });
 try {
   step(`compose up (${project}, web ${webPort}, mqtt ${mqttPort})`);
   await compose('up', '-d', '--build', '--wait');
+
+  step('Home Assistant is optional: no password, no user');
+  await assert.rejects(connect('home-assistant', ''), /Not authorized/i);
+  await assert.rejects(connect('home-assistant', passwords.homeAssistant), /Not authorized/i);
+  env.MQTT_PASSWORD_HOME_ASSISTANT = passwords.homeAssistant;
+  await compose('up', '-d', '--wait');
 
   sim = new SimBoard({ url: broker, username: 'fan', password: passwords.fan });
   ws = new WebSocket(`ws://${web}/ws`, { headers: { origin: `http://${web}` } });
@@ -156,6 +165,29 @@ try {
   await asFan.endAsync();
   await asServer.endAsync();
 
+  step('Home Assistant user: finds the fan, commands it, and can do nothing else');
+  const asHome = await connect('home-assistant', passwords.homeAssistant);
+  const home: string[] = [];
+  asHome.on('message', (topic, payload) => home.push(`${topic}=${payload}`));
+  await asHome.subscribeAsync(['homeassistant/#', 'home/#'], { qos: 0 });
+  await sleep(500);
+  assert.deepEqual(home.sort(), [
+    `${TOPIC.availability}=online`,
+    `${TOPIC.state}=0`,
+    `${DISCOVERY_TOPIC}=${JSON.stringify(discovery)}`,
+  ]);
+  for (const topic of [TOPIC.state, TOPIC.availability, DISCOVERY_TOPIC, 'home/other']) {
+    await asHome.publishAsync(topic, '1', { qos: 1, retain: true });
+  }
+  await sleep(500);
+  assert.equal(home.length, 3, 'a denied publish was delivered');
+  await asHome.publishAsync(TOPIC.set, '1', { qos: 0 });
+  await next(state({ speed: 1 }));
+  assert.equal(sim.speed, 1);
+  await asHome.publishAsync(TOPIC.set, '0', { qos: 0 });
+  await next(state({ speed: 0 }));
+  await asHome.endAsync();
+
   step('password file lives in tmpfs');
   const mounts = await compose('exec', '-T', 'mosquitto', 'sh', '-c', 'grep " /run/mosquitto " /proc/mounts');
   assert.match(mounts.stdout, /^tmpfs /);
@@ -165,6 +197,11 @@ try {
   await compose('restart', 'mosquitto');
   await next(state({ brokerUp: false, online: false, speed: null }));
   await next(state({ brokerUp: true, online: true, speed: 0 }), 40_000);
+  const afterRestart = await connect('home-assistant', passwords.homeAssistant);
+  const announced = once(afterRestart, 'message', { signal: AbortSignal.timeout(5000) });
+  await afterRestart.subscribeAsync(DISCOVERY_TOPIC);
+  assert.equal((await announced)[0], DISCOVERY_TOPIC, 'the fan was not announced again');
+  await afterRestart.endAsync();
 
   step('board loses power: last will, commands refused');
   await sim.stop();

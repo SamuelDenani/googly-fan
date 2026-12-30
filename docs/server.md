@@ -16,6 +16,7 @@ MCP client --/mcp-----+
 | `server/src/mcp.ts` | tools `get_fan_state` and `set_fan_speed` |
 | `server/src/guard.ts` | Host and Origin checks |
 | `server/public/` | the web app (plain HTML, CSS, JS) |
+| `server/src/home-assistant.ts` | how the fan announces itself to [Home Assistant](home-assistant.md) |
 | `server/sim/` | simulated board |
 | `deploy/` | Compose stack and `up.sh` |
 
@@ -48,6 +49,7 @@ would keep disconnecting each other.
 | Variable | Default | Where |
 |---|---|---|
 | `MQTT_PASSWORD_SERVER`, `MQTT_PASSWORD_FAN` | none (required) | Bitwarden Secrets Manager |
+| `MQTT_PASSWORD_HOME_ASSISTANT` | none (no such user) | Bitwarden Secrets Manager |
 | `ALLOWED_HOSTS` | empty | extra host names, comma separated |
 | `WEB_PORT`, `MQTT_PORT` | 8790, 1883 | host ports (compose) |
 | `WEB_BIND`, `MQTT_BIND` | 0.0.0.0 | host addresses (compose) |
@@ -120,6 +122,9 @@ nothing in this repo writes them to a file (the Mosquitto password file is in tm
 - **WebSocket heartbeat** every 10 s as a message, because a page cannot see protocol pings.
   The page reconnects after 25 s of silence and when a phone wakes up.
 - **MCP stateless**, a server per request: nothing to keep between two small tools.
+- **Home Assistant talks to the board, not to this server.** Discovery needs one message and no new code path,
+  and keeps working with the server down. The broker is alone with it in an internal network, so neither the
+  panel nor `/mcp` gains a way in. `up.sh` links its container, which runs outside this Compose file.
 - **Service worker is network first.** It exists to open the shell and say "Sem conexão", not
   to serve old code. A 502 or worse from a proxy also falls back to the cached shell.
 - **Interface.** It is a one-screen remote, not a dashboard. The face is a mint enamel desk
