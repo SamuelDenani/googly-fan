@@ -57,6 +57,8 @@ Set by the discovery message; a real one was tried against it.
   reconnecting, which could switch the fan on long after somebody asked.
 - Never publishes `set` by itself when it, the broker or the server starts.
 - `offline` or a lost broker makes the fan unavailable, and it then refuses commands.
+- After a broker restart it may reconnect before the board and show the last `online` and speed until the board is
+  back (about 80 s; longer if the board died meanwhile). A command then is lost, never replayed.
 
 ## Broker
 Mosquitto, no anonymous access, persistence **off**: after a broker restart there is no stale

@@ -22,8 +22,8 @@ const fakes = {
   uname: 'echo "$FAKE_OS"',
   docker: `case "$1" in
   ps) [ -z "$FAKE_TUNNEL_HERE" ] || echo abc123 ;;
-  inspect) [ -n "$FAKE_HOME_NETWORKS" ] && echo "$FAKE_HOME_NETWORKS" ;;
-  network) [ -z "$FAKE_REFUSED" ] ;;
+  inspect) [ "$FAKE_HOME" != missing ] || exit 1; echo "$FAKE_HOME" ;;
+  network) if [ "$2" = inspect ]; then echo net-new; else [ -z "$FAKE_REFUSED" ]; fi ;;
   compose)
     case "$2" in
       up) echo "PROFILES=$COMPOSE_PROFILES" >> "$LOG" ;;
@@ -70,7 +70,7 @@ function up(options: { os?: string; dotenv?: string; args?: string[]; env?: Reco
       FAKE_NODE_AFTER: '',
       FAKE_REFUSED: '',
       FAKE_HOME_PASSWORD: '',
-      FAKE_HOME_NETWORKS: '{"bridge":{}}',
+      FAKE_HOME: '', // the network id its container is linked to, or `missing`
       POLL_SECONDS: '0',
       ...options.env,
     },
@@ -196,13 +196,15 @@ test('Home Assistant: its container is touched only when the password exists', (
   assert.match(linked.output, /ok: Home Assistant can reach the broker at fan-broker/);
   const held = up({ dotenv: host, env: { FAKE_HOME_PASSWORD: '1' }, args: ['--hold-tunnel'] });
   assert.match(held.calls, /compose create tunnel$[^]*network connect/m);
-  const already = up({ dotenv: host, env: { FAKE_HOME_PASSWORD: '1', FAKE_HOME_NETWORKS: '{"googly-fan_home-assistant":{}}' } });
+  const stale = up({ dotenv: host, env: { FAKE_HOME_PASSWORD: '1', FAKE_HOME: 'net-removed' } });
+  assert.match(stale.calls, connect);
+  const already = up({ dotenv: host, env: { FAKE_HOME_PASSWORD: '1', FAKE_HOME: 'net-new' } });
   assert.match(already.output, /ok: Home Assistant/);
   assert.doesNotMatch(already.calls, /network connect/);
 });
 
 test('Home Assistant: a missing container or a refused link never fails the fan', () => {
-  for (const [name, value] of [['FAKE_HOME_NETWORKS', ''], ['FAKE_REFUSED', '1']] as const) {
+  for (const [name, value] of [['FAKE_HOME', 'missing'], ['FAKE_REFUSED', '1']] as const) {
     const run = up({ dotenv: host, env: { FAKE_HOME_PASSWORD: '1', [name]: value } });
     assert.equal(run.status, 0, run.output);
     assert.ok(run.started);

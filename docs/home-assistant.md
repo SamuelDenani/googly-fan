@@ -49,7 +49,9 @@ ponte, como na luz. Para tirar: **Configurações > Assistentes de voz > Expor**
 
 - **Mandar no ventilador ao subir.** Reinício do Home Assistant, do broker ou do servidor não publica comando nenhum.
 - **Guardar comando.** Ele sai sem retenção e com QoS 0: com o broker fora, é recusado na hora em vez de ir depois. Com
-  a placa fora, o aparelho fica "indisponível" e não aceita comando.
+  a placa fora, o aparelho fica "indisponível" e não aceita comando. Uma exceção: logo depois que o broker reinicia,
+  ele pode mostrar a velocidade antiga até a placa voltar (uns 80 s). Um comando nesse intervalo se perde, não vai
+  depois.
 - **Sair do ventilador.** O usuário `home-assistant` só escreve em `home/fan/speed/set` e só lê o estado do ventilador.
 
 "Ligar" sem dizer a velocidade começa na 1, como a chave. Se já estiver na 2, fica na 2.
@@ -59,4 +61,5 @@ ponte, como na luz. Para tirar: **Configurações > Assistentes de voz > Expor**
 - **"Falha ao conectar" na tela:** senha errada, ou o container fora da rede. O passo 2 refaz a ligação e diz qual foi.
 - **Recriou o container do Home Assistant** (uma atualização, por exemplo): ele sai da rede. Repita o passo 2.
 - **"Indisponível":** a placa está sem conexão. O painel do ventilador diz o mesmo.
-- **`docker compose down`** nesta pilha deixa a rede de pé enquanto o Home Assistant estiver nela. Não é erro.
+- **O Home Assistant não sobe e diz `network ... not found`:** a pilha do ventilador foi derrubada com ele parado.
+  Repita o passo 2 e depois `docker start homeassistant`.
