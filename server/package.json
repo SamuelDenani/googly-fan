@@ -11,7 +11,8 @@
     "sim:build": "node sim/build.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-timeout=30000 'test/*.test.ts'",
-    "e2e": "node e2e/e2e.ts"
+    "e2e": "node e2e/e2e.ts",
+    "mirror:delay": "node e2e/mirror-delay.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
