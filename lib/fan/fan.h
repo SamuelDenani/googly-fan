@@ -54,6 +54,8 @@ class Memory {
   bool take(uint8_t (&record)[kRecordSize]);
   // Restart loop: the saved speed is not being restored.
   bool held() const { return held_; }
+  // Last commanded speed.
+  int speed() const { return speed_; }
 
  private:
   uint8_t speed_ = 0;

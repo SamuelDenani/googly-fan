@@ -76,7 +76,7 @@ quando o servidor novo já responde com a placa nele.
    hora. O token do Bitwarden vem do Chaveiro do Mac e nenhum valor aparece na tela:
 
    ```bash
-   cd ~/Code/googly-fan && git pull
+   cd ~/Code/googly-fan && git pull && git submodule update --init
    export BWS_ACCESS_TOKEN=$(security find-generic-password -s googly-fan-bws -a "$USER" -w)
    bws run -- 'OTA_PASSWORD="$FAN_OTA_PASSWORD" pio run -e nodemcuv2_ota -t upload'
    ```

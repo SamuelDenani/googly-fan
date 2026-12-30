@@ -49,7 +49,8 @@ só para a rede de casa) e a placa acha o desktop por `<nome>.local`, sem IP fix
 
 - Estado seguro no boot, escrito antes do `pinMode`. Não restaure atuador depois de queda de luz
   sem o usuário pedir. Se pedir, veja `fan::Memory` (fora da EEPROM, atômico, trava contra loop).
-- Lógica sem hardware em `lib/`, com `[env:native]` e Unity. `main.cpp` só liga pinos e rede.
+- Lógica sem hardware em `lib/`, no formato `Device` do Electrowright (`lib/fan/fan_device.h`), com `[env:native]`
+  e Unity. `main.cpp` só liga pinos, flash e rede, e a placa simulada roda a mesma lógica em `.wasm`.
 - Nada bloqueia o `loop`: `AsyncMqttClient`, `WiFi.begin()` sem esperar, portal não bloqueante.
 - O controle físico funciona sem Wi-Fi e sem servidor.
 - Chave que trava (aqui no `D5` para o `G`, `INPUT_PULLUP`, `fan::Switch`): convive com o app só se

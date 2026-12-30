@@ -39,6 +39,25 @@
   origins are refused; a save reconnects MQTT without restarting, so the fan keeps running.
 - **Serial messages are in Portuguese** and never include a password.
 
+## The logic as an Electrowright device
+
+The rules live in `fan::FanDevice` (`lib/fan`), in the format of
+[Electrowright](https://github.com/SamuelDenani/electrowright): events in, effects out, no hardware.
+`src/main.cpp` is the shell on the board and `server/sim/board.ts` the one around the simulated board, which runs
+the same C++ as WebAssembly instead of a second copy of the rules in TypeScript.
+
+- **The classes of `fan.h` did not change**, nor their tests. `FanDevice` only does what `loop()` did, in the same
+  order, and `test/test_device` runs it against that old loop over thousands of random boots.
+- **Pins carry levels, not meanings**: `D1` at 0 is speed 1 engaged, because the module is active LOW.
+- **`home/fan/...` stays in the shells.** It is the fan's own channel: the core says when the state has to be
+  reported, and the shell sends it, tries again and keeps the order.
+- **Two files in flash.** `/resume` keeps the format it always had, so going back to an older firmware keeps the
+  speed. `/boots` counts every boot, for Electrowright.
+- **The relays are written in every loop**, as before, and not only when the core moves them: a failed OTA update
+  leaves them released, and the next loop brings them back.
+- **Electrowright is a git submodule, on an exact commit.** PlatformIO cannot take a library from a folder inside a
+  repository, and npm would bring the whole bench along.
+
 ## Known limits
 - A speed commanded in the instant the power fails may not be saved; the previous one returns.
 - Unplugging the fan 3 times in a row within a minute of each start also trips the restart guard.

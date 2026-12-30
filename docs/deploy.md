@@ -83,6 +83,12 @@ A tela deve mostrar "Ao vivo". Enter aperta o botão; Ctrl+C desliga a placa sim
 cd ~/Code/googly-fan
 ```
 
+Baixa a biblioteca do Electrowright, no commit certo:
+
+```sh
+git submodule update --init
+```
+
 ```sh
 pio run -t upload
 ```
@@ -146,6 +152,10 @@ ligar a energia: a placa entra em modo de gravação.
 
 ```sh
 cd ~/Code/googly-fan
+```
+
+```sh
+git submodule update --init
 ```
 
 ```fish
