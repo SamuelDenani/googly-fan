@@ -121,7 +121,7 @@ type Told = Record<string, unknown>;
 async function listen() {
   const heard: { topic: string; body: Told; retain: boolean }[] = [];
   broker.aedes.on('publish', ({ topic, payload, retain }) => {
-    if (topic.startsWith('ew/fan/')) heard.push({ topic, body: JSON.parse(payload.toString()) as Told, retain });
+    if (/^ew\/fan\/(hello|event|live)$/.test(topic)) heard.push({ topic, body: JSON.parse(payload.toString()) as Told, retain });
   });
   const events = () => heard.filter((m) => m.topic === 'ew/fan/event').map((m) => m.body);
   const pins = (pin: string) => events().filter((e) => e.pin === pin).map((e) => e.value);
@@ -131,7 +131,7 @@ async function listen() {
 test('tells the mirror who it is, then every input, command and relay, in order', async () => {
   const { heard, events, pins } = await listen();
   const board = await boot(50);
-  await eventually(() => pins('D5').length === 1);
+  await eventually(() => pins('D5').length === 2); // as first read, and again after the hello
   assert.deepEqual(heard[0], {
     topic: 'ew/fan/hello',
     retain: true,

@@ -17,4 +17,4 @@ jobs:
         working-directory: server
       - run: npm ci --ignore-scripts
         working-directory: vendor/electrowright
-      - run: timeout 100 ./vendor/electrowright/node_modules/.bin/tsx tmp/bench.ts
+      - run: timeout 100 ./vendor/electrowright/node_modules/.bin/tsx tmp/bench.mts
