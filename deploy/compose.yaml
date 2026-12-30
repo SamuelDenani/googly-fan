@@ -13,9 +13,10 @@ services:
     environment:
       MQTT_PASSWORD_SERVER: ${MQTT_PASSWORD_SERVER:-}
       MQTT_PASSWORD_FAN: ${MQTT_PASSWORD_FAN:-}
-      # Optional: without it there is no Home Assistant user. The same for Electrowright.
+      # Optional: without it there is no Home Assistant user. The same for the other two.
       MQTT_PASSWORD_HOME_ASSISTANT: ${MQTT_PASSWORD_HOME_ASSISTANT:-}
       MQTT_PASSWORD_ELECTROWRIGHT: ${MQTT_PASSWORD_ELECTROWRIGHT:-}
+      MQTT_PASSWORD_GREENHOUSE_CORE: ${MQTT_PASSWORD_GREENHOUSE_CORE:-}
     networks:
       default: {}
       home-assistant:

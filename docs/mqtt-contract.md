@@ -77,3 +77,7 @@ retained `online`; the board republishes when it reconnects.
 | `server` | `MQTT_PASSWORD_SERVER` | write `home/fan/speed/set`, `homeassistant/fan/googly_fan/config`; read `state`, `availability` |
 | `home-assistant` | `MQTT_PASSWORD_HOME_ASSISTANT` (optional: without it, no such user) | write `home/fan/speed/set`; read `state`, `availability`, `homeassistant/fan/googly_fan/config` |
 | `electrowright` | `MQTT_PASSWORD_ELECTROWRIGHT` (optional: without it, no such user) | read `ew/fan/hello`, `ew/fan/event`, `ew/fan/live`, `availability`; write `ew/fan/watch` |
+| `greenhouse-core` | `MQTT_PASSWORD_GREENHOUSE_CORE` (optional: without it, no such user) | read and write `greenhouse/#`, and nothing of the fan |
+
+The broker is shared with the [greenhouse](greenhouse.md). For its future boards, every user, the ones above included, may
+write `telemetry`, `status` and `ack` and read `cmd` under `greenhouse/<its own name>/`. The fan uses none of that.
