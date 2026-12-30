@@ -14,12 +14,27 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
       - run: pip install platformio==6.2.0
       - run: pio test -e native
       - run: pio run -e nodemcuv2
+      # The simulated board runs lib/fan from a file in the repository: it has to be the current one.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # The version is the one in vendor/electrowright/scripts/firmware.mjs.
+      - run: pip install ziglang==0.17.1
+      - name: server/sim/fan.wasm is up to date
+        run: |
+          node server/sim/build.ts
+          git -c core.fileMode=false diff --quiet -- server/sim/fan.wasm && exit
+          echo '::error::server/sim/fan.wasm is old. Run "npm run sim:build", or decode this one:'
+          base64 -w0 server/sim/fan.wasm
+          exit 1
 
   server:
     name: Server typecheck and tests
@@ -29,6 +44,8 @@ jobs:
         working-directory: server
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -46,6 +63,8 @@ jobs:
         working-directory: server
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true
       - uses: actions/setup-node@v7
         with:
           node-version: 24

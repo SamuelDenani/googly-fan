@@ -57,6 +57,10 @@ O perfil `tailnet` dá ao painel o endereço `https://fan.<tailnet>.ts.net`, sem
 Em qualquer máquina, com a pilha de desenvolvimento de pé (`deploy/up.sh`):
 
 ```sh
+cd ~/Code/googly-fan && git submodule update --init
+```
+
+```sh
 cd ~/Code/googly-fan/server
 ```
 
@@ -81,6 +85,12 @@ A tela deve mostrar "Ao vivo". Enter aperta o botão; Ctrl+C desliga a placa sim
 
 ```sh
 cd ~/Code/googly-fan
+```
+
+Baixa a biblioteca do Electrowright, no commit certo:
+
+```sh
+git submodule update --init
 ```
 
 ```sh
@@ -146,6 +156,10 @@ ligar a energia: a placa entra em modo de gravação.
 
 ```sh
 cd ~/Code/googly-fan
+```
+
+```sh
+git submodule update --init
 ```
 
 ```fish

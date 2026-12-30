@@ -91,6 +91,30 @@ test('the current speed republishes state; the button cycles without a command',
   }
 });
 
+test('the switch commands when it moves, not where it is', async () => {
+  const board = await boot(20);
+  board.turnSwitch(true);
+  await eventually(() => board.speed === 1);
+  board.press();
+  await eventually(() => board.speed === 2);
+  board.turnSwitch(false);
+  await eventually(() => board.speed === 0 && states().at(-1) === '0');
+});
+
+test('a fourth power cut in a row leaves it off until a command, like the real board', async () => {
+  let board = await boot(100, 2);
+  assert.equal(board.speed, 2);
+  for (let cut = 1; cut <= 3; cut++) {
+    await board.stop();
+    broker.published.length = 0;
+    sim = board = new SimBoard({ url: broker.url, deadTimeMs: 100, flash: board.flash });
+    await eventually(() => reported(TOPIC.availability).includes('online'));
+    assert.equal(board.speed, cut < 3 ? 2 : 0, `after ${cut} cuts`);
+  }
+  await command('1');
+  await eventually(() => board.speed === 1);
+});
+
 test('dying without goodbye triggers the retained last will', async () => {
   const board = await boot();
   await board.stop();

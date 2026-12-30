@@ -17,7 +17,7 @@ MCP client --/mcp-----+
 | `server/src/guard.ts` | Host and Origin checks |
 | `server/public/` | the web app (plain HTML, CSS, JS) |
 | `server/src/home-assistant.ts` | how the fan announces itself to [Home Assistant](home-assistant.md) |
-| `server/sim/` | simulated board |
+| `server/sim/` | simulated board: `lib/fan` as `fan.wasm`, and the shell around it |
 | `deploy/` | Compose stack and `up.sh` |
 
 ## Run locally
@@ -39,8 +39,14 @@ deploy/up.sh
 cd server && bws run -- 'npm run sim'
 ```
 
+The simulated board runs the fan's own logic, compiled to WebAssembly, and its loader comes from
+`vendor/electrowright`: run `git submodule update --init` once per clone, and after a pull that moves it.
+Changed `lib/fan`? `npm run sim:build` compiles it again. It needs Zig (`pip install ziglang==0.17.1`);
+without it, CI prints the new file in base64 in the log of the run that refuses the old one.
+
 In the sim, Enter presses the button and Ctrl+C cuts the power. Sim variables: `MQTT_URL`,
-`MQTT_USERNAME` (`fan`), `MQTT_PASSWORD` or `MQTT_PASSWORD_FAN`, `DEAD_TIME_MS` (500).
+`MQTT_USERNAME` (`fan`), `MQTT_PASSWORD` or `MQTT_PASSWORD_FAN`, `DEAD_TIME_MS` (500; the board's whole
+clock runs faster or slower to match).
 Do not run the sim while the real board is on the same broker: both use client id `fan` and
 would keep disconnecting each other.
 

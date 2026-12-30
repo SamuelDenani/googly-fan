@@ -108,7 +108,7 @@ Foi assim que este ficou pronto. Os comandos são do terminal do Mac (fish), men
 
    ```fish
    ping -c1 -t2 <NOME>.local
-   cd ~/Code/googly-fan && git pull --ff-only
+   cd ~/Code/googly-fan && git pull --ff-only && git submodule update --init
    set -x BWS_ACCESS_TOKEN (security find-generic-password -s googly-fan-bws -a $USER -w)
    bws run -- 'OTA_PASSWORD="$FAN_OTA_PASSWORD" pio run -e nodemcuv2_ota -t upload'
    ```

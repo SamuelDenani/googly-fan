@@ -1,0 +1,3 @@
+[submodule "vendor/electrowright"]
+	path = vendor/electrowright
+	url = https://github.com/SamuelDenani/electrowright

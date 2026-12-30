@@ -8,6 +8,7 @@
   "scripts": {
     "start": "node src/main.ts",
     "sim": "node sim/main.ts",
+    "sim:build": "node sim/build.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-timeout=30000 'test/*.test.ts'",
     "e2e": "node e2e/e2e.ts"
