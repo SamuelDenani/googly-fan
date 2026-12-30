@@ -1,9 +1,9 @@
 // Temporary: the simulated fan against the real bench code of Electrowright.
-import { PREBUILT_FIRMWARE, folderStore } from '../../vendor/electrowright/src/server/firmware-store.js';
-import { Mirror } from '../../vendor/electrowright/src/server/mirror.js';
-import { Engine, boundBoards, emptyWorkspace } from '../../vendor/electrowright/src/core/index.js';
-import { SimBoard } from '../sim/board.ts';
-import { eventually, sleep, startBroker } from '../test/helpers.ts';
+import { PREBUILT_FIRMWARE, folderStore } from '../vendor/electrowright/src/server/firmware-store.js';
+import { Mirror } from '../vendor/electrowright/src/server/mirror.js';
+import { Engine, boundBoards, emptyWorkspace } from '../vendor/electrowright/src/core/index.js';
+import { SimBoard } from '../server/sim/board.ts';
+import { eventually, sleep, startBroker } from '../server/test/helpers.ts';
 
 const broker = await startBroker();
 const mirror = new Mirror({ url: broker.url });
@@ -36,7 +36,7 @@ await sleep(300);
 console.log('BENCH after a power cut', JSON.stringify({ online: seen().online, stale: seen().stale }));
 
 // The same fan.wasm in the Simulado mode, wired as the real one: a two relay module, the button and the switch.
-engine.host = { firmware: folderStore([PREBUILT_FIRMWARE, new URL('../sim', import.meta.url).pathname]) } as typeof engine.host;
+engine.host = { firmware: folderStore([PREBUILT_FIRMWARE, new URL('../server/sim', import.meta.url).pathname]) } as typeof engine.host;
 const call = async (tool: string, input: unknown = {}) => (await engine.call(tool, input, 'agent')).data as any;
 for (const kind of ['relay-2ch', 'push-button', 'slide-switch']) await call('add_part', { kind });
 console.log('BENCH parts', Object.keys(engine.workspace.parts).join(' '));
