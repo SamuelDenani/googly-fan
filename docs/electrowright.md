@@ -60,6 +60,7 @@ Nesta ordem. Cada passo pode ficar para outro dia: sem o seguinte, nada quebra.
    do Windows:
 
    ```fish
+   git pull --ff-only && npm ci
    bws run -- 'ELECTROWRIGHT_MQTT_URL=mqtt://<NOME>.local:1883 ELECTROWRIGHT_MQTT_USERNAME=electrowright ELECTROWRIGHT_MQTT_PASSWORD="$MQTT_PASSWORD_ELECTROWRIGHT" npm start'
    ```
 
@@ -74,5 +75,16 @@ Nesta ordem. Cada passo pode ficar para outro dia: sem o seguinte, nada quebra.
 ## O que falta medir
 
 A meta é o relé aparecer na bancada em até 300 ms na rede de casa. Em 30/12, numa máquina só, sem Wi-Fi e com a placa
-simulada, deu até 1 ms no broker de verdade (o `npm run e2e` mede e escreve no log) e até 3 ms com o código da bancada. O número
-de casa sai depois do passo 4.
+simulada, deu até 1 ms no broker de verdade (o `npm run e2e` mede e escreve no log) e até 3 ms com o código da bancada.
+
+Falta o número de casa. Meça depois do passo 3 e antes do 4, que prende o terminal. **O comando abaixo mexe no
+ventilador:** liga na velocidade 1 e desliga cinco vezes, uns 20 s, e devolve a velocidade em que estava. No mesmo
+terminal do Mac:
+
+```fish
+cd ~/Code/googly-fan/server && npm ci
+bws run -- 'MQTT_URL=mqtt://<NOME>.local:1883 npm run mirror:delay'
+```
+
+O tempo conta do comando até o relé solto chegar pelo espelho, então inclui a ida até a placa e é maior que o do espelho
+sozinho: se ficar abaixo de 300 ms, a meta está cumprida. Anote a mediana e o pior aqui e na issue #11 do Electrowright.
