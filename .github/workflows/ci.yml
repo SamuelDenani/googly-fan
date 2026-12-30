@@ -31,7 +31,7 @@ jobs:
       - name: server/sim/fan.wasm is up to date
         run: |
           node server/sim/build.ts
-          git diff --quiet -- server/sim/fan.wasm && exit
+          git -c core.fileMode=false diff --quiet -- server/sim/fan.wasm && exit
           echo '::error::server/sim/fan.wasm is old. Run "npm run sim:build", or decode this one:'
           base64 -w0 server/sim/fan.wasm
           exit 1
