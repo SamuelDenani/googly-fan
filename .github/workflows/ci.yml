@@ -52,6 +52,12 @@ jobs:
           cache: npm
           cache-dependency-path: server/package-lock.json
       - run: npm ci
+      - run: node shot.mjs
+        continue-on-error: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: server/shots
       - run: npm run typecheck
       - run: npm test
 
