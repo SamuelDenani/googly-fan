@@ -84,3 +84,49 @@ test('offline, the page shows the last confirmed speed as old news', async (t) =
   await page.getByText('Não alcanço o servidor').waitFor();
   assert.deepEqual(await screen(page, 'Sem conexão'), board);
 });
+
+test('the servo buttons move the arm, and the calibration is saved on the board', async (t) => {
+  const broker = await startBroker();
+  const fan = new Fan({ url: broker.url });
+  const app = createApp({ fan });
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  const browser = await chromium.launch(
+    process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' },
+  );
+  const sim = new SimBoard({ url: broker.url, deadTimeMs: 50 });
+  t.after(async () => {
+    await browser.close();
+    await sim.stop();
+    await app.close();
+    await fan.close();
+    await broker.close();
+  });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await page.goto(`http://127.0.0.1:${(app.server.address() as AddressInfo).port}/`);
+
+  const sides = page.getByRole('group', { name: 'Mover o servo' });
+  await page.getByText('No meio').waitFor();
+  await sides.getByRole('button', { name: 'Subir' }).click();
+  await page.getByText('Em cima').waitFor();
+  assert.equal(await sides.getByRole('button', { name: 'Subir' }).getAttribute('aria-pressed'), 'true');
+  assert.deepEqual([sim.arm, sim.speed], ['up', 0]);
+
+  await page.getByRole('button', { name: 'Ajustar' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Quanto desce').fill('25');
+  await dialog.getByLabel('Inverter os lados').check();
+  await dialog.getByText('Ainda não salvo.').waitFor();
+  await dialog.getByRole('button', { name: 'Salvar na placa' }).click();
+  await dialog.getByText('Salvo na placa.').waitFor();
+  assert.deepEqual(sim.calibration, { center: 0, up: 15, down: 25, reverse: true, hold: false });
+  await dialog.getByRole('button', { name: 'Descer' }).click();
+  await dialog.locator('[data-arm="down"][aria-pressed="true"]').waitFor();
+  assert.equal(sim.arm, 'down');
+  await dialog.getByRole('button', { name: 'Fechar' }).click();
+  await page.getByText('Embaixo').waitFor();
+
+  await sim.stop();
+  await page.getByRole('heading', { name: 'Placa offline' }).waitFor();
+  assert.equal(await page.locator('.sides button:disabled').count(), 2);
+});

@@ -8,6 +8,10 @@ Device id: `fan` (MQTT client id and default MQTT username of the board).
 |---|---|---|---|---|
 | `home/fan/speed/set` | server, Home Assistant -> board | `0`, `1` or `2` | 1 (Home Assistant: 0) | **no** |
 | `home/fan/speed/state` | board -> server, Home Assistant | `0`, `1` or `2` | 1 | yes |
+| `home/fan/arm/set` | server -> board | `up`, `center` or `down` | 1 | **no** |
+| `home/fan/arm/state` | board -> server | `up`, `center` or `down` | 1 | yes |
+| `home/fan/arm/calibration/set` | server -> board | `center,up,down,reverse,hold` | 1 | **no** |
+| `home/fan/arm/calibration/state` | board -> server | `center,up,down,reverse,hold` | 1 | yes |
 | `home/fan/availability` | board -> server, Home Assistant | `online` or `offline` | 1 | yes |
 | `homeassistant/fan/googly_fan/config` | server -> Home Assistant | JSON, `server/src/home-assistant.ts` | 1 | yes |
 | `ew/fan/hello`, `ew/fan/event`, `ew/fan/live` | board -> Electrowright | JSON | 1, 1, 0 | yes, no, no |
@@ -17,6 +21,7 @@ The `ew/fan` topics are the live mirror of [Electrowright](electrowright.md), an
 [protocol](../vendor/electrowright/docs/protocol.md). They only tell: nothing there moves a relay.
 
 The payloads of the `home/fan` topics are plain ASCII, exactly one of the listed values: no spaces, no newline, no JSON.
+A calibration is five whole numbers, as in `0,15,15,0,0`; see [the servo arm](#servo-arm).
 
 ## Board behaviour
 - Every commanded speed (app, MCP, button, switch) is saved in flash when it changes. An off the
@@ -33,7 +38,7 @@ The payloads of the `home/fan` topics are plain ASCII, exactly one of the listed
 - A command equal to the current speed republishes `state` (acts as confirmation).
 - Ignores: retained commands, any other payload, anything received on another topic.
 - Connects with a clean session, so commands sent while it was offline are dropped, never replayed.
-- On connect: subscribe to `set`, publish `state`, then publish `online`. A restored speed is
+- On connect: subscribe to every `set`, publish `state` and the two `arm` states, then publish `online`. A restored speed is
   engaged first, so `state` already carries it.
 - Last will: `offline` on `availability`, retained. Keepalive 15 s, so a dead board is reported in ~25 s.
 - The physical button and switch work with no Wi-Fi and no broker.
@@ -47,6 +52,32 @@ The payloads of the `home/fan` topics are plain ASCII, exactly one of the listed
 - Latching switch on D5: closing it requests `1`, opening it requests `0`. Only a change of
   position counts (not the position at power-up); in between, the app, MCP and button decide, so
   the switch position may disagree with the speed.
+
+## Servo arm
+A micro servo (SG90) on D6 that engages or frees the oscillation of the head. It is apart from the fan: nothing
+here changes the relays, the button, the switch, the saved speed or the restart guard, nor the other way round.
+
+- **It moves only on a new `arm/set`.** Never at boot, after a power cut, on a reconnection, with a retained
+  command or when a calibration arrives: until the first command since power-up, no signal is sent at all.
+- Any command drives it, also one for the position it is already in, which puts it back if it was pushed away.
+- It moves as a ramp of 60 degrees per second. A new command on the way replaces the target.
+- `arm/state` is published on arrival: where it was last told to be, not a measurement. Before any command, `center`.
+- After a power cut in the middle of a move, or if somebody turned the arm by hand, the next move starts with a
+  quick jump, because a hobby servo does not say where it is.
+- After arriving, the signal stays for 1 s and is cut, or stays on with `hold`. With `hold`, a restart still
+  sends nothing until the next command.
+
+| Calibration field | Values | Default |
+|---|---|---|
+| `center` | -30 to 30 degrees from the middle of the servo | `0` |
+| `up`, `down` | 0 to 60 degrees from the centre, one to each side | `15` |
+| `reverse` | `1` swaps the side that `up` and `down` turn to | `0` |
+| `hold` | `1` keeps the signal on after arriving | `0` |
+
+- A calibration outside these limits, or in any other form, is ignored whole. So no message can ask for more than
+  90 degrees to either side (600 to 2400 µs).
+- An accepted one is saved in flash and published on `calibration/state`, and counts from the next command on.
+- The server waits 6 s for `arm/state`, enough for the longest move, and 3 s for `calibration/state`.
 
 ## Server behaviour
 - Never publishes `set` with retain.
@@ -73,9 +104,9 @@ retained `online`; the board republishes when it reconnects.
 
 | User | Password secret | Can |
 |---|---|---|
-| `fan` | `MQTT_PASSWORD_FAN` | read `home/fan/speed/set`, `ew/fan/watch`; write `state`, `availability`, `ew/fan/hello`, `ew/fan/event`, `ew/fan/live` |
-| `server` | `MQTT_PASSWORD_SERVER` | write `home/fan/speed/set`, `homeassistant/fan/googly_fan/config`; read `state`, `availability` |
-| `home-assistant` | `MQTT_PASSWORD_HOME_ASSISTANT` (optional: without it, no such user) | write `home/fan/speed/set`; read `state`, `availability`, `homeassistant/fan/googly_fan/config` |
+| `fan` | `MQTT_PASSWORD_FAN` | read `home/fan/speed/set`, `home/fan/arm/set`, `home/fan/arm/calibration/set`, `ew/fan/watch`; write every `state`, `availability`, `ew/fan/hello`, `ew/fan/event`, `ew/fan/live` |
+| `server` | `MQTT_PASSWORD_SERVER` | write `home/fan/speed/set`, `home/fan/arm/set`, `home/fan/arm/calibration/set`, `homeassistant/fan/googly_fan/config`; read every `state`, `availability` |
+| `home-assistant` | `MQTT_PASSWORD_HOME_ASSISTANT` (optional: without it, no such user) | write `home/fan/speed/set`; read `home/fan/speed/state`, `availability`, `homeassistant/fan/googly_fan/config` |
 | `electrowright` | `MQTT_PASSWORD_ELECTROWRIGHT` (optional: without it, no such user) | read `ew/fan/hello`, `ew/fan/event`, `ew/fan/live`, `availability`; write `ew/fan/watch` |
 | `greenhouse-core` | `MQTT_PASSWORD_GREENHOUSE_CORE` (optional: without it, no such user) | read and write `greenhouse/#`, and nothing of the fan |
 

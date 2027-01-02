@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import type { MqttClient } from 'mqtt';
 import { SimBoard } from '../sim/board.ts';
-import { type Speed, TOPIC } from '../src/contract.ts';
+import { type Speed, TOPIC, formatCalibration } from '../src/contract.ts';
 import { eventually, rawClient, sleep, startBroker } from './helpers.ts';
 
 let broker: Awaited<ReturnType<typeof startBroker>>;
@@ -23,6 +23,11 @@ afterEach(async () => {
 
 const reported = (topic: string) => broker.published.filter((m) => m.topic === topic).map((m) => m.payload);
 const states = () => reported(TOPIC.state);
+/** What a board with nothing saved tells about the servo arm. */
+const ARM_AT_REST = [
+  { topic: TOPIC.armState, payload: 'center', retain: true },
+  { topic: TOPIC.calibrationState, payload: '0,15,15,0,0', retain: true },
+];
 const command = (payload: string, retain = false) => server.publishAsync(TOPIC.set, payload, { qos: 1, retain });
 
 async function boot(deadTimeMs = 100, savedSpeed: Speed = 0) {
@@ -35,6 +40,7 @@ test('boots off and publishes state, then online, both retained', async () => {
   await boot();
   assert.deepEqual(broker.published, [
     { topic: TOPIC.state, payload: '0', retain: true },
+    ...ARM_AT_REST,
     { topic: TOPIC.availability, payload: 'online', retain: true },
   ]);
 });
@@ -52,6 +58,7 @@ test('resumes the saved speed after a power cut and reports it before online', a
   assert.equal(after.speed, 2);
   assert.deepEqual(broker.published, [
     { topic: TOPIC.state, payload: '2', retain: true },
+    ...ARM_AT_REST,
     { topic: TOPIC.availability, payload: 'online', retain: true },
   ]);
 });
@@ -113,6 +120,34 @@ test('a fourth power cut in a row leaves it off until a command, like the real b
   }
   await command('1');
   await eventually(() => board.speed === 1);
+});
+
+test('the servo moves only on a new command, and a power cut keeps where it was', async () => {
+  const arm = (payload: string, retain = false) => server.publishAsync(TOPIC.armSet, payload, { qos: 1, retain });
+  await arm('up', true); // waiting for the board before it connects
+  let board = await boot(50);
+  await server.publishAsync(TOPIC.calibrationSet, '5,20,10,1,1', { qos: 1 });
+  await eventually(() => reported(TOPIC.calibrationState).at(-1) === '5,20,10,1,1');
+  for (const bad of ['UP', '1', 'up ']) await arm(bad);
+  for (const bad of ['5,61,10,1,1', '5,20,10,1', '{}']) await server.publishAsync(TOPIC.calibrationSet, bad, { qos: 1 });
+  await sleep(100);
+  assert.deepEqual([board.pulse, board.arm, reported(TOPIC.armState)], [0, 'center', ['center']]);
+  assert.equal(formatCalibration(board.calibration), '5,20,10,1,1');
+
+  await command('1');
+  await eventually(() => board.speed === 1);
+  await arm('down');
+  await eventually(() => reported(TOPIC.armState).at(-1) === 'down');
+  assert.deepEqual([board.pulse, board.speed], [1500 + (5 + 10) * 10, 1]);
+
+  await board.stop();
+  broker.published.length = 0;
+  sim = board = new SimBoard({ url: broker.url, deadTimeMs: 50, flash: board.flash, armFlash: board.armFlash });
+  await eventually(() => reported(TOPIC.availability).includes('online'));
+  broker.dropClients();
+  await sleep(200);
+  assert.deepEqual([board.pulse, board.arm, board.speed], [0, 'down', 1], 'moved by itself');
+  assert.equal(formatCalibration(board.calibration), '5,20,10,1,1');
 });
 
 type Told = Record<string, unknown>;

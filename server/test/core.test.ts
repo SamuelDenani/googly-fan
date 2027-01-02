@@ -41,7 +41,7 @@ async function deafBoard() {
 const sets = () => broker.published.filter((m) => m.topic === TOPIC.set);
 
 test('refuses commands and publishes nothing while the board is offline', async () => {
-  assert.deepEqual(fan.snapshot(), { brokerUp: true, online: false, speed: null, pending: null });
+  assert.deepEqual(fan.snapshot(), { brokerUp: true, online: false, speed: null, pending: null, arm: null, armPending: null, calibration: null });
   await assert.rejects(fan.setSpeed(1), { reason: 'offline' });
   assert.equal(sets().length, 0);
 });
@@ -90,14 +90,14 @@ test('board going offline fails the command and hides the last speed', async () 
   const done = fan.setSpeed(1);
   await board.publishAsync(TOPIC.availability, 'offline', { retain: true, qos: 1 });
   await assert.rejects(done, { reason: 'offline' });
-  assert.deepEqual(fan.snapshot(), { brokerUp: true, online: false, speed: null, pending: null });
+  assert.deepEqual(fan.snapshot(), { brokerUp: true, online: false, speed: null, pending: null, arm: null, armPending: null, calibration: null });
 });
 
 test('losing the broker shows nothing as current', async () => {
   await withSim();
   await broker.close();
   const snapshot = await until(fan, (s) => !s.brokerUp);
-  assert.deepEqual(snapshot, { brokerUp: false, online: false, speed: null, pending: null });
+  assert.deepEqual(snapshot, { brokerUp: false, online: false, speed: null, pending: null, arm: null, armPending: null, calibration: null });
   await assert.rejects(fan.setSpeed(1), { reason: 'offline' });
   broker = await startBroker(); // for afterEach
 });
@@ -115,4 +115,23 @@ test('a command that was never acknowledged is not replayed after reconnecting',
   await until(fan, (s) => s.brokerUp);
   await sleep(300);
   assert.equal(attempts, 1);
+});
+
+test('the arm is confirmed when it arrives, apart from the speed', async () => {
+  const sim = await withSim();
+  assert.deepEqual([fan.snapshot().arm, fan.snapshot().calibration], ['center', { center: 0, up: 15, down: 15, reverse: false, hold: false }]);
+  const moved = fan.moveArm('up');
+  const speed = fan.setSpeed(1);
+  assert.deepEqual([fan.snapshot().arm, fan.snapshot().armPending, fan.snapshot().pending], ['center', 'up', 1]);
+  assert.equal((await moved).arm, 'up');
+  assert.equal((await speed).speed, 1);
+  const calibration = { center: -5, up: 30, down: 20, reverse: true, hold: true };
+  assert.deepEqual((await fan.calibrate(calibration)).calibration, calibration);
+  assert.deepEqual(sim.calibration, calibration);
+  assert.ok(broker.published.filter((m) => m.topic.endsWith('/set')).every((m) => !m.retain));
+});
+
+test('a board without the servo answers the speed and nothing about the arm', async () => {
+  await deafBoard();
+  assert.deepEqual([fan.snapshot().arm, fan.snapshot().calibration], [null, null]);
 });

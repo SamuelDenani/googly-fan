@@ -1,6 +1,6 @@
 // Network first, so an update is never stuck; the cache only keeps the shell openable
 // (it then says "Sem conexão"). The fan's state is never cached: it arrives over /ws.
-const CACHE = 'googly-fan-v1';
+const CACHE = 'googly-fan-v2';
 const SHELL = ['/', '/app.css', '/app.js', '/icon.svg', '/icon-192.png', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {

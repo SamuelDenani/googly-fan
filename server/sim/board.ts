@@ -2,7 +2,9 @@
 // the shell around it, like src/main.cpp on the real one: pins, flash and the topics of docs/mqtt-contract.md.
 import { readFileSync } from 'node:fs';
 import mqtt, { type MqttClient } from 'mqtt';
-import { type Speed, TOPIC, parseSpeed } from '../src/contract.ts';
+import {
+  type Calibration, type Position, type Speed, TOPIC, formatCalibration, isPosition, parseCalibration, parseSpeed,
+} from '../src/contract.ts';
 import { type Effect, Firmware, type Saved } from '../../vendor/electrowright/src/core/firmware.ts';
 
 export interface SimOptions {
@@ -17,6 +19,8 @@ export interface SimOptions {
   savedSpeed?: Speed;
   /** Everything the real board would find in flash: the `flash` of another SimBoard. Wins over savedSpeed. */
   flash?: Saved;
+  /** The same for the servo arm: the `armFlash` of another SimBoard. */
+  armFlash?: number[];
 }
 
 const WATCH = 'ew/fan/watch';
@@ -31,6 +35,8 @@ const STABLE_MS = 60_000;
 const LOOP_MS = 5;
 const PRESS_MS = 100;
 
+const POSITIONS: Record<Position, number> = { down: -1, center: 0, up: 1 };
+
 const module = new WebAssembly.Module(readFileSync(new URL('fan.wasm', import.meta.url)));
 
 /** The flash of a board that was told this speed and then ran long enough to be stable. */
@@ -44,6 +50,7 @@ function flashAt(speed: Speed): Saved | undefined {
 export class SimBoard {
   /** What a power cut leaves behind: pass it to the next SimBoard. */
   flash: Saved | undefined;
+  armFlash: number[];
   #fan = new Firmware(module);
   #started = performance.now();
   #now = 0;
@@ -55,14 +62,19 @@ export class SimBoard {
   #inSession = false;
   #joining = false;
   #stateDirty = false;
+  #armDirty = false;
+  #calibrationDirty = false;
   #log: (line: string) => void;
 
-  constructor({ url, username, password, deadTimeMs = DEAD_TIME_MS, reconnectMs = 2000, log = () => {}, savedSpeed = 0, flash }: SimOptions) {
+  constructor({ url, username, password, deadTimeMs = DEAD_TIME_MS, reconnectMs = 2000, log = () => {}, savedSpeed = 0, flash, armFlash = [] }: SimOptions) {
     this.#rate = DEAD_TIME_MS / deadTimeMs;
     this.#log = log;
     this.flash = flash ?? flashAt(savedSpeed);
     this.#carryOut(this.#fan.boot(this.flash, 0));
     for (const pin of [BUTTON, SWITCH]) this.#carryOut(this.#fan.pin(pin, HIGH, 0));
+    this.armFlash = armFlash;
+    armFlash.forEach((byte, at) => this.#fan.call('fan_arm_put', at, byte));
+    this.#fan.call('fan_arm_boot', armFlash.length);
     this.#client = mqtt.connect(url, {
       clientId: 'fan',
       username,
@@ -83,6 +95,14 @@ export class SimBoard {
         this.#catchUp();
         return this.#carryOut(this.#fan.message(topic, text, packet.retain, this.#now));
       }
+      if (topic === TOPIC.armSet && !packet.retain && isPosition(text)) {
+        this.#catchUp();
+        return this.#fan.call('fan_arm_command', POSITIONS[text], this.#now);
+      }
+      if (topic === TOPIC.calibrationSet && !packet.retain) {
+        const calibration = parseCalibration(text);
+        if (calibration && this.#calibrate(calibration)) return (this.#calibrationDirty = true);
+      }
       if (topic !== TOPIC.set || packet.retain || parseSpeed(text) === null) return this.#log(`ignored message on ${topic}`);
       this.#catchUp();
       this.#carryOut(this.#fan.command('speed', text, this.#now));
@@ -94,6 +114,22 @@ export class SimBoard {
   /** What the relays are told to do right now. */
   get speed(): Speed {
     return this.#fan.value('D1') === LOW ? 1 : this.#fan.value('D2') === LOW ? 2 : 0;
+  }
+
+  /** Pulse that the servo is getting right now, in microseconds. 0: none, it is loose. */
+  get pulse(): number {
+    return this.#fan.call('fan_arm_pulse');
+  }
+
+  /** Where the servo arm last arrived. */
+  get arm(): Position {
+    const position = this.#fan.call('fan_arm_position');
+    return position > 0 ? 'up' : position < 0 ? 'down' : 'center';
+  }
+
+  get calibration(): Calibration {
+    const [center, up, down, reverse, hold] = [0, 1, 2, 3, 4].map((field) => this.#fan.call('fan_arm_calibration', field));
+    return { center: center!, up: up!, down: down!, reverse: reverse === 1, hold: hold === 1 };
   }
 
   /** Last commanded speed, the one that survives a power cut. */
@@ -141,7 +177,17 @@ export class SimBoard {
     this.#carryOut(this.#fan.tick(now));
     if (this.speed !== before) this.#log(this.speed ? `speed ${this.speed}` : 'relays off');
     if (this.#fan.call('fan_take_report')) this.#stateDirty = true;
+    if (this.#fan.call('fan_arm_update', now)) {
+      this.#armDirty = true;
+      this.#log(`servo ${this.arm}`);
+    }
+    const size = this.#fan.call('fan_arm_take');
+    if (size) this.armFlash = Array.from({ length: size }, (_, at) => this.#fan.call('fan_arm_get', at));
     this.#tell();
+  }
+
+  #calibrate({ center, up, down, reverse, hold }: Calibration): boolean {
+    return this.#fan.call('fan_arm_calibrate', center, up, down, Number(reverse), Number(hold)) === 1;
   }
 
   #carryOut(effects: Effect[]) {
@@ -158,19 +204,23 @@ export class SimBoard {
   #tell() {
     if (this.#joining && !this.#fan.call('fan_settling')) {
       this.#joining = false;
-      this.#client.subscribe({ [TOPIC.set]: { qos: 1 }, [WATCH]: { qos: 0 } }, (error) => {
+      this.#client.subscribe({ [TOPIC.set]: { qos: 1 }, [TOPIC.armSet]: { qos: 1 }, [TOPIC.calibrationSet]: { qos: 1 }, [WATCH]: { qos: 0 } }, (error) => {
         if (error) return this.#log(`subscribe failed: ${error.message}`);
         this.#inSession = true;
         this.#publish(TOPIC.state, String(this.speed));
-        this.#stateDirty = false;
+        this.#publish(TOPIC.armState, this.arm);
+        this.#publish(TOPIC.calibrationState, formatCalibration(this.calibration));
+        this.#stateDirty = this.#armDirty = this.#calibrationDirty = false;
         this.#publish(TOPIC.availability, 'online');
         this.#log('connected');
       });
     }
     // Never queued while offline: the firmware does not replay old state.
-    if (!this.#stateDirty || !this.#inSession) return;
-    this.#stateDirty = false;
-    this.#publish(TOPIC.state, String(this.speed));
+    if (!this.#inSession) return;
+    if (this.#stateDirty) this.#publish(TOPIC.state, String(this.speed));
+    if (this.#armDirty) this.#publish(TOPIC.armState, this.arm);
+    if (this.#calibrationDirty) this.#publish(TOPIC.calibrationState, formatCalibration(this.calibration));
+    this.#stateDirty = this.#armDirty = this.#calibrationDirty = false;
   }
 
   #publish(topic: string, payload: string) {
