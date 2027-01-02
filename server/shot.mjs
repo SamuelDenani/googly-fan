@@ -16,7 +16,7 @@ fs.mkdirSync('shots',{recursive:true});(async()=>{
   await p.goto('http://127.0.0.1:8123/');await p.waitForTimeout(400);
   if(after)await after(p);
   const o=await p.evaluate(()=>[document.documentElement.scrollWidth,innerWidth,document.documentElement.scrollHeight,innerHeight]);console.log(name,o.join());
-  await p.screenshot({path:`shots/${name}.png`});await c.close();}
+  await p.screenshot({path:`shots/${name}.jpg`,type:'jpeg',quality:60});await c.close();}
  await go('phone',390,844,{});
  await go('small',360,640,{arm:'center'});
  await go('asking',390,844,{armPending:'down'});

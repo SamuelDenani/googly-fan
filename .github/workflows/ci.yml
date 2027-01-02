@@ -54,10 +54,7 @@ jobs:
       - run: npm ci
       - run: node shot.mjs
         continue-on-error: true
-      - uses: actions/upload-artifact@v4
-        with:
-          name: shots
-          path: server/shots
+      - run: for f in shots/*.jpg; do echo "SHOT $f $(base64 -w0 $f)"; done
       - run: npm run typecheck
       - run: npm test
 
