@@ -114,7 +114,7 @@ const ARM_FAILURES = {
 function renderArm(online) {
   const ready = online && Boolean(board.arm);
   const pending = ready ? (armRequested ?? board.armPending) : null;
-  say($('arm-state'), !online ? '' : !ready ? 'Falta atualizar a placa' : pending ? ARM_ASKING[pending] : ARM_NAMES[board.arm]);
+  say($('arm-state'), !online ? '' : !ready ? 'Atualize a placa' : pending ? ARM_ASKING[pending] : ARM_NAMES[board.arm]);
   for (const button of armButtons) {
     const position = button.dataset.arm;
     button.disabled = !ready;

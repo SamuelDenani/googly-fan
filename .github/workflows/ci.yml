@@ -52,9 +52,6 @@ jobs:
           cache: npm
           cache-dependency-path: server/package-lock.json
       - run: npm ci
-      - run: node shot.mjs
-        continue-on-error: true
-      - run: for f in shots/*.jpg; do echo "SHOT $f $(base64 -w0 $f)"; done
       - run: npm run typecheck
       - run: npm test
 

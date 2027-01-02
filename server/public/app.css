@@ -31,7 +31,7 @@ body {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto auto auto auto;
   height: 100dvh;
-  min-height: 42rem;
+  min-height: 40rem;
   max-width: 30rem;
   margin: 0 auto;
   padding:

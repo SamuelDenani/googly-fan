@@ -32,7 +32,7 @@ O servidor sobe antes da placa: a versão antiga do broker recusa os tópicos do
 2. **Placa, no terminal do Mac (fish), por Wi-Fi.** O ventilador para durante a gravação e volta na última velocidade. Os
    comandos são os do passo 3 de [electrowright.md](electrowright.md#ver-ao-vivo), e por lá também se volta atrás.
 
-Entre um passo e outro, o app funciona igual e mostra "Falta atualizar a placa" no lugar do servo.
+Entre um passo e outro, o app funciona igual e mostra "Atualize a placa" no lugar do servo.
 
 ## Primeira vez
 
