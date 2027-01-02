@@ -138,5 +138,7 @@ nothing in this repo writes them to a file (the Mosquitto password file is in tm
   rocking, spinning, or closed when unknown), and the dark button marks it. A request is a
   dashed button plus a sentence, never a change to the fan. System rounded font, so nothing
   is downloaded. Reduced motion keeps every state readable without movement.
+- **The servo is a second, shorter row**, so the speed stays the main thing. Its calibration is behind **Ajustar**, with the
+  test buttons in the same place, and only what was saved on the board counts.
 - **Separate compose tmpfs** for the Mosquitto image's data and log volumes, so no volume
   survives a restart and no stale retained `online` can exist.
