@@ -3,8 +3,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { extname, join } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { isSpeed } from './contract.ts';
-import { CommandError, type Fan } from './core.ts';
+import { isCalibration, isPosition, isSpeed } from './contract.ts';
+import { CommandError, type Fan, type FanSnapshot } from './core.ts';
 import { bearerAllowed, hostAllowed, originAllowed } from './guard.ts';
 import { handleMcp } from './mcp.ts';
 
@@ -138,16 +138,21 @@ export function createApp({
     socket.on('pong', () => alive.add(socket));
     socket.on('error', () => socket.terminate());
     socket.on('message', (data) => {
-      let message: { type?: unknown; speed?: unknown } | null = null;
+      let message: { type?: unknown; speed?: unknown; arm?: unknown; calibration?: unknown } | null = null;
       try {
         message = JSON.parse(data.toString());
       } catch {}
-      const speed = message?.speed;
-      if (message?.type !== 'set' || !isSpeed(speed)) return send(socket, { type: 'error', reason: 'invalid' });
-      fan.setSpeed(speed).then(
-        () => send(socket, { type: 'result', speed, ok: true }),
-        (error: CommandError) => send(socket, { type: 'result', speed, ok: false, reason: error.reason }),
-      );
+      // The answer names what it answers, so the page can match it to a tap.
+      const answer = (done: Promise<FanSnapshot>, asked: object) =>
+        done.then(
+          () => send(socket, { type: 'result', ...asked, ok: true }),
+          (error: CommandError) => send(socket, { type: 'result', ...asked, ok: false, reason: error.reason }),
+        );
+      const { type, speed, arm, calibration } = message ?? {};
+      if (type === 'set' && isSpeed(speed)) return void answer(fan.setSpeed(speed), { speed });
+      if (type === 'arm' && isPosition(arm)) return void answer(fan.moveArm(arm), { arm });
+      if (type === 'calibrate' && isCalibration(calibration)) return void answer(fan.calibrate(calibration), { calibration: true });
+      send(socket, { type: 'error', reason: 'invalid' });
     });
     send(socket, { type: 'state', ...fan.snapshot() });
   });

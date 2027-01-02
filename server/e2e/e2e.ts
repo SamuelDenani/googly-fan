@@ -113,6 +113,13 @@ try {
   await next((m) => m.type === 'result' && m.ok === true);
   assert.equal(sim.speed, 2);
 
+  step('servo arm: calibration and a move, through the ACL');
+  ws.send(JSON.stringify({ type: 'calibrate', calibration: { center: 0, up: 20, down: 20, reverse: false, hold: false } }));
+  await next((m) => m.type === 'result' && m.ok === true && m.calibration === true);
+  ws.send(JSON.stringify({ type: 'arm', arm: 'down' }));
+  await next((m) => m.type === 'result' && m.ok === true && m.arm === 'down');
+  assert.deepEqual([sim.arm, sim.speed], ['down', 2]);
+
   step('MCP path: tool -> broker -> board -> state');
   assert.equal((await fetch(`http://${web}/mcp`, { method: 'POST' })).status, 401);
   const headers = { authorization: `Bearer ${mcpToken}` };
@@ -161,6 +168,8 @@ try {
   await asFan.publishAsync(TOPIC.set, '0', { qos: 1 });
   await asServer.publishAsync(TOPIC.state, '0', { qos: 1 });
   await asServer.publishAsync(TOPIC.availability, 'offline', { qos: 1 });
+  await asServer.publishAsync(TOPIC.armState, 'up', { qos: 1 });
+  await asFan.publishAsync(TOPIC.armSet, 'up', { qos: 1 });
   await asServer.publishAsync('home/other', 'x', { qos: 1 });
   await sleep(1000);
   assert.deepEqual(seen, { fan: [], server: [] }, 'a denied publish was delivered');
@@ -184,7 +193,7 @@ try {
     `${TOPIC.state}=0`,
     `${DISCOVERY_TOPIC}=${JSON.stringify(discovery)}`,
   ]);
-  for (const topic of [TOPIC.state, TOPIC.availability, DISCOVERY_TOPIC, 'home/other']) {
+  for (const topic of [TOPIC.state, TOPIC.armSet, TOPIC.availability, DISCOVERY_TOPIC, 'home/other']) {
     await asHome.publishAsync(topic, '1', { qos: 1, retain: true });
   }
   await sleep(500);

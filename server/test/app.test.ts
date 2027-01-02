@@ -156,6 +156,34 @@ test('WebSocket: snapshot, pending, confirmed state, and input validation', asyn
   ws.close();
 });
 
+test('WebSocket: the servo arm moves and is calibrated, and nonsense is refused', async () => {
+  const { ws, messages, next } = open();
+  await next((m) => m.type === 'state' && m.arm === 'center');
+  const calibration = { center: 2, up: 20, down: 10, reverse: false, hold: false };
+  for (const bad of [
+    { type: 'arm', arm: 'left' },
+    { type: 'arm', arm: 1 },
+    { type: 'calibrate' },
+    { type: 'calibrate', calibration: { ...calibration, up: 61 } },
+    { type: 'calibrate', calibration: { ...calibration, center: 0.5 } },
+    { type: 'calibrate', calibration: { ...calibration, hold: 1 } },
+  ]) {
+    messages.length = 0;
+    ws.send(JSON.stringify(bad));
+    await next((m) => m.type === 'error');
+  }
+  ws.send(JSON.stringify({ type: 'calibrate', calibration }));
+  await next((m) => m.type === 'result' && m.ok === true && m.calibration === true);
+  assert.deepEqual([sim.calibration, sim.pulse], [calibration, 0]);
+  const { speed } = sim;
+  ws.send(JSON.stringify({ type: 'arm', arm: 'up' }));
+  await next((m) => m.type === 'state' && m.armPending === 'up');
+  await next((m) => m.type === 'result' && m.ok === true && m.arm === 'up');
+  await next((m) => m.type === 'state' && m.arm === 'up' && m.armPending === null);
+  assert.equal(sim.speed, speed);
+  ws.close();
+});
+
 test('MCP tools: read, set with confirmation, and errors', async () => {
   const client = new Client({ name: 'test', version: '1' });
   await client.connect(new StreamableHTTPClientTransport(new URL(`http://${base}/mcp`)));

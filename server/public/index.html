@@ -79,6 +79,52 @@
         <span class="asking" aria-hidden="true">pedindo</span>
       </button>
     </div>
+
+    <section class="arm" aria-labelledby="arm-title">
+      <div class="arm-head">
+        <h2 id="arm-title">Servo do giro</h2>
+        <p id="arm-state" role="status"></p>
+        <button type="button" class="quiet" id="tune" disabled>Ajustar</button>
+      </div>
+      <div class="sides" role="group" aria-label="Mover o servo">
+        <button type="button" data-arm="down" disabled>
+          <svg class="glyph" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 8v32M10 27l14 14 14-14"/></svg>
+          <span class="caption">Descer</span>
+        </button>
+        <button type="button" data-arm="up" disabled>
+          <svg class="glyph" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 40V8M10 21L24 7l14 14"/></svg>
+          <span class="caption">Subir</span>
+        </button>
+      </div>
+    </section>
   </main>
+
+  <dialog id="tuning" aria-labelledby="tuning-title">
+    <h2 id="tuning-title">Ajustar o servo</h2>
+    <p>Aumente de pouco em pouco: salve, teste e veja se o braço não força.</p>
+
+    <label class="slide" for="center">Meio <output id="center-value"></output>
+      <input type="range" id="center" min="-30" max="30" step="1">
+    </label>
+    <label class="slide" for="up">Quanto sobe <output id="up-value"></output>
+      <input type="range" id="up" min="0" max="60" step="1">
+    </label>
+    <label class="slide" for="down">Quanto desce <output id="down-value"></output>
+      <input type="range" id="down" min="0" max="60" step="1">
+    </label>
+    <label class="check"><input type="checkbox" id="reverse"> Inverter os lados</label>
+    <label class="check"><input type="checkbox" id="hold">
+      <span>Continuar segurando <small>Só se a mola empurrar o braço de volta. Parado fazendo força, o servo esquenta.</small></span>
+    </label>
+
+    <p id="tuning-state" role="status"></p>
+    <button type="button" class="save" id="save">Salvar na placa</button>
+    <div class="tests" role="group" aria-label="Testar">
+      <button type="button" data-arm="down">Descer</button>
+      <button type="button" data-arm="center">Meio</button>
+      <button type="button" data-arm="up">Subir</button>
+    </div>
+    <button type="button" class="quiet" id="close-tuning">Fechar</button>
+  </dialog>
 </body>
 </html>

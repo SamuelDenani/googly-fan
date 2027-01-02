@@ -39,6 +39,17 @@
   origins are refused; a save reconnects MQTT without restarting, so the fan keeps running.
 - **Serial messages are in Portuguese** and never include a password.
 
+## The servo arm
+
+- **`fan::Arm` is a class of its own, not part of `FanDevice`**, so nothing about it can reach a relay, the saved speed
+  or the restart guard. It is therefore not in the Electrowright mirror yet.
+- **The signal is cut 1 s after arriving**, by default: an SG90 that stands still against a spring overheats. `hold` keeps it.
+- **No signal before the first command**, not even to hold: the linkage is hand-made, and a servo that is not where the
+  board thinks jumps with the first pulse.
+- **The calibration is refused, not clamped, outside the limits**, and the limits add up, so no combination passes 90 degrees.
+- **Calibration and position live in `/arm`**, apart from the speed, and are written before the move starts.
+- **The core's own `Servo` library**, so there is no new dependency.
+
 ## The logic as an Electrowright device
 
 The rules live in `fan::FanDevice` (`lib/fan`), in the format of

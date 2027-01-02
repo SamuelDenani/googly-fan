@@ -2,6 +2,10 @@
 user fan
 topic read home/fan/speed/set
 topic write home/fan/speed/state
+topic read home/fan/arm/set
+topic write home/fan/arm/state
+topic read home/fan/arm/calibration/set
+topic write home/fan/arm/calibration/state
 topic write home/fan/availability
 topic write ew/fan/hello
 topic write ew/fan/event
@@ -11,6 +15,10 @@ topic read ew/fan/watch
 user server
 topic write home/fan/speed/set
 topic read home/fan/speed/state
+topic write home/fan/arm/set
+topic read home/fan/arm/state
+topic write home/fan/arm/calibration/set
+topic read home/fan/arm/calibration/state
 topic read home/fan/availability
 topic write homeassistant/fan/googly_fan/config
 

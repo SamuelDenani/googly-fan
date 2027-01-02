@@ -1,4 +1,4 @@
-// googly-fan: two relays, a button, a latching switch, MQTT. Behaviour: docs/mqtt-contract.md.
+// googly-fan: two relays, a button, a latching switch, a servo, MQTT. Behaviour: docs/mqtt-contract.md.
 // What the fan does is in lib/fan. This is the shell: pins, flash and network.
 // No credentials here: Wi-Fi, broker and OTA password come from the config portal.
 #include <Arduino.h>
@@ -6,10 +6,12 @@
 #include <AsyncMqttClient.h>
 #include <ESP8266WiFi.h>
 #include <LittleFS.h>
+#include <Servo.h>
 #include <lwip/dns.h>
 #include <lwip/priv/tcp_priv.h>
 #include <lwip/udp.h>
 
+#include "arm.h"
 #include "broker_link.h"
 #include "fan_device.h"
 #include "mdns.h"
@@ -23,10 +25,15 @@ constexpr uint8_t SPEED_1_RELAY = D1;
 constexpr uint8_t SPEED_2_RELAY = D2;
 constexpr uint8_t BUTTON = D3;  // FLASH button on the board
 constexpr uint8_t SWITCH = D5;  // latching switch to GND: closed = LOW
+constexpr uint8_t SERVO = D6;   // signal only: the servo has its own 5 V, with the same GND
 
 constexpr char kDeviceId[] = "fan";
 constexpr char kTopicSet[] = "home/fan/speed/set";
 constexpr char kTopicState[] = "home/fan/speed/state";
+constexpr char kTopicArmSet[] = "home/fan/arm/set";
+constexpr char kTopicArmState[] = "home/fan/arm/state";
+constexpr char kTopicCalibrationSet[] = "home/fan/arm/calibration/set";
+constexpr char kTopicCalibrationState[] = "home/fan/arm/calibration/state";
 constexpr char kTopicAvailability[] = "home/fan/availability";
 // The rest of Electrowright's topics, ew/fan/..., come from the device itself.
 constexpr char kTopicWatch[] = "ew/fan/watch";
@@ -39,16 +46,23 @@ constexpr uint8_t kMdnsAsks = 3;  // waits 1, 2 and 4 s for the answer
 // In the filesystem, not in EEPROM: that rewrites the whole sector that holds the broker settings.
 constexpr char kResumeFile[] = "/resume";  // saved speed and unstable boots
 constexpr char kBootsFile[] = "/boots";    // how many times it booted, ever
+constexpr char kArmFile[] = "/arm";        // calibration and last position of the servo arm
 constexpr char kTempFile[] = "/resume.tmp";
 
 Settings settings;
 fan::FanDevice device;
+fan::Arm arm;
+Servo servo;
 ew::SavedState flash{};  // what the two files hold
 fan::BrokerLink broker;
 AsyncMqttClient mqtt;
 
 // Written by the network callbacks, consumed by loop().
 int pendingSpeed = -1;
+fan::Position pendingPosition;
+bool positionPending = false;
+fan::Calibration pendingCalibration;
+bool calibrationPending = false;
 bool mqttClosed = false;
 bool lookupDone = false;
 uint32_t lookupAddress = 0;  // 0: not found
@@ -65,6 +79,8 @@ uint16_t connectPort = 0;
 bool subscribePending = false;
 bool announceOnline = false;
 bool stateDirty = false;
+bool armDirty = false;
+bool calibrationDirty = false;
 bool otaStarted = false;
 bool wifiWasUp = false;
 uint32_t lastWifiLogMs = 0;
@@ -75,6 +91,17 @@ void writeRelays(int speed) {
   if (speed != 2) digitalWrite(SPEED_2_RELAY, HIGH);
   if (speed == 1) digitalWrite(SPEED_1_RELAY, LOW);
   if (speed == 2) digitalWrite(SPEED_2_RELAY, LOW);
+}
+
+// No signal unless the arm was told to move, or to hold. detach() waits 20 ms, once per move.
+void writeServo(int pulse) {
+  if (pulse == 0) {
+    if (servo.attached()) servo.detach();
+  } else if (!servo.attached()) {
+    servo.attach(SERVO, fan::kMinPulseUs, fan::kMaxPulseUs, pulse);
+  } else if (servo.readMicroseconds() != pulse) {
+    servo.writeMicroseconds(pulse);
+  }
 }
 
 // How many bytes were read; 0 unless the file has at most `size`.
@@ -145,6 +172,14 @@ void onMessage(char* topic, char* payload, AsyncMqttClientMessageProperties prop
     if (properties.retain || len > sizeof(watchText)) return;
     memcpy(watchText, payload, len);
     watchLength = len;
+    return;
+  }
+  if (strcmp(topic, kTopicArmSet) == 0) {
+    if (fan::parsePosition(properties.retain, payload, len, pendingPosition)) positionPending = true;
+    return;
+  }
+  if (strcmp(topic, kTopicCalibrationSet) == 0) {
+    if (fan::parseCalibration(properties.retain, payload, len, pendingCalibration)) calibrationPending = true;
     return;
   }
   if (strcmp(topic, kTopicSet) != 0) return;
@@ -351,15 +386,26 @@ void mqttLoop(uint32_t now) {
   if (subscribePending && !device.settling()) {
     subscribePending = false;
     mqtt.subscribe(kTopicSet, 1);
+    mqtt.subscribe(kTopicArmSet, 1);
+    mqtt.subscribe(kTopicCalibrationSet, 1);
     mqtt.subscribe(kTopicWatch, 0);
-    stateDirty = announceOnline = true;
+    stateDirty = armDirty = calibrationDirty = announceOnline = true;
   }
   // State goes out before "online", so nobody sees a stale state as current.
   if (stateDirty) {
     const char payload[] = {static_cast<char>('0' + device.engaged()), '\0'};
     stateDirty = mqtt.publish(kTopicState, 1, true, payload) == 0;
   }
-  if (announceOnline && !stateDirty) {
+  if (armDirty) {
+    armDirty = mqtt.publish(kTopicArmState, 1, true, fan::positionName(arm.position())) == 0;
+  }
+  if (calibrationDirty) {
+    const fan::Calibration& c = arm.calibration();
+    char payload[24];
+    snprintf(payload, sizeof(payload), "%d,%d,%d,%d,%d", c.center, c.up, c.down, c.reverse, c.hold);
+    calibrationDirty = mqtt.publish(kTopicCalibrationState, 1, true, payload) == 0;
+  }
+  if (announceOnline && !stateDirty && !armDirty && !calibrationDirty) {
     announceOnline = mqtt.publish(kTopicAvailability, 1, true, "online") == 0;
   }
 }
@@ -367,6 +413,25 @@ void mqttLoop(uint32_t now) {
 // The mirror starts only after "online": the topics of the contract go out first.
 bool mirrorLinked() {
   return broker.inSession() && mqtt.connected() && !subscribePending && !announceOnline;
+}
+
+// Apart from the fan: it only reads its own commands and only drives its own pin.
+void armLoop(uint32_t now) {
+  if (calibrationPending) {
+    calibrationPending = false;
+    if (arm.calibrate(pendingCalibration)) calibrationDirty = true;
+  }
+  if (positionPending) {
+    positionPending = false;
+    arm.command(pendingPosition, now);
+  }
+  if (arm.update(now)) {
+    armDirty = true;
+    Serial.printf("servo: %s\n", fan::positionName(arm.position()));
+  }
+  uint8_t record[fan::kArmRecordSize];
+  if (arm.take(record)) writeFile(kArmFile, record, sizeof(record));
+  writeServo(arm.pulse());
 }
 
 void wifiLoop(uint32_t now) {
@@ -398,7 +463,10 @@ void otaLoop() {
     if (WiFi.status() != WL_CONNECTED) return;
     ArduinoOTA.setHostname(kDeviceId);
     ArduinoOTA.setPassword(settings.otaPass);
-    ArduinoOTA.onStart([]() { writeRelays(0); });  // the upload blocks loop()
+    ArduinoOTA.onStart([]() {  // the upload blocks loop()
+      writeRelays(0);
+      writeServo(0);
+    });
     ArduinoOTA.begin();
     otaStarted = true;
   }
@@ -415,6 +483,8 @@ void setup() {
   pinMode(SPEED_2_RELAY, OUTPUT);
   pinMode(BUTTON, INPUT_PULLUP);
   pinMode(SWITCH, INPUT_PULLUP);
+  digitalWrite(SERVO, LOW);  // no signal: the arm stays where it is
+  pinMode(SERVO, OUTPUT);
   digitalWrite(LED_BUILTIN, HIGH);  // onboard LED is active LOW
   pinMode(LED_BUILTIN, OUTPUT);
   Serial.begin(115200);
@@ -433,6 +503,8 @@ void setup() {
   } else {
     Serial.printf("boot: velocidade salva %d\n", device.savedSpeed());
   }
+  uint8_t armRecord[fan::kArmRecordSize];
+  arm.boot(armRecord, readFile(kArmFile, armRecord, sizeof(armRecord)));
   WiFi.mode(WIFI_STA);
   WiFi.hostname(kDeviceId);
   WiFi.setAutoReconnect(true);
@@ -464,6 +536,8 @@ void loop() {
     stateDirty = true;
     Serial.printf("velocidade: %d\n", device.engaged());
   }
+
+  armLoop(now);
 
   if (device.takeHold() && !portalActive()) {
     dropConnection();

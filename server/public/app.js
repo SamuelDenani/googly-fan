@@ -1,6 +1,7 @@
 // Renders what the server says the board confirmed; a request is only ever shown as a request.
 const $ = (id) => document.getElementById(id);
 const buttons = [...document.querySelectorAll('button[data-speed]')];
+const armButtons = [...document.querySelectorAll('button[data-arm]')];
 const themeColor = document.querySelector('meta[name="theme-color"]');
 const stillMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -11,13 +12,16 @@ const FAILURES = {
 };
 const SILENCE_MS = 25_000; // the server pings every 10 s
 const REPLY_MS = 5_000;
+const ARM_REPLY_MS = 8_000; // the server gives the arm 6 s to arrive
 
 let socket = null;
 let board = null; // last snapshot; null while the server is unreachable
 let requested = null; // tapped here, no reply yet
+let armRequested = null;
+let saving = false;
 let heardAt = Date.now();
 let everHeard = false;
-let retryTimer, replyTimer, alertTimer;
+let retryTimer, replyTimer, armTimer, saveTimer, alertTimer;
 // The last speed the board confirmed, kept on the device to show as old news when the link is gone.
 let last = loadLast();
 
@@ -96,6 +100,31 @@ function render() {
     button.setAttribute('aria-busy', String(pending === speed));
   }
   spinTo(online ? (board.speed ?? 0) : 0);
+  renderArm(online);
+}
+
+const ARM_NAMES = { up: 'Em cima', center: 'No meio', down: 'Embaixo' };
+const ARM_ASKING = { up: 'Subindo…', center: 'Indo para o meio…', down: 'Descendo…' };
+const ARM_FAILURES = {
+  offline: 'A placa está offline. O servo não se mexeu.',
+  timeout: 'A placa não confirmou o movimento. Olhe o braço antes de tentar de novo.',
+};
+
+// The arm of a board with the older firmware is unknown: it has to be updated first.
+function renderArm(online) {
+  const ready = online && Boolean(board.arm);
+  const pending = ready ? (armRequested ?? board.armPending) : null;
+  say($('arm-state'), !online ? '' : !ready ? 'Atualize a placa' : pending ? ARM_ASKING[pending] : ARM_NAMES[board.arm]);
+  for (const button of armButtons) {
+    const position = button.dataset.arm;
+    button.disabled = !ready;
+    if (ready) button.setAttribute('aria-pressed', String(board.arm === position));
+    else button.removeAttribute('aria-pressed');
+    button.setAttribute('aria-busy', String(pending === position));
+  }
+  const canSave = online && Boolean(board.calibration);
+  $('tune').disabled = !canSave;
+  $('save').disabled = !canSave || saving;
 }
 
 // Blades spin up and coast down instead of jumping between speeds.
@@ -151,8 +180,10 @@ function connect() {
 function lose() {
   everHeard = true;
   board = null;
-  requested = null;
+  requested = armRequested = null;
   clearTimeout(replyTimer);
+  clearTimeout(armTimer);
+  if (saving) saved('A conexão caiu. Confira os valores e salve de novo.');
   render();
 }
 
@@ -161,8 +192,22 @@ function reconnect() {
   connect();
 }
 
-function settle({ speed, ok, reason }) {
+function settle({ speed, arm, calibration, ok, reason }) {
   if (reason === 'superseded') return;
+  if (calibration) {
+    saved(ok ? 'Salvo na placa. Vale a partir do próximo movimento.' : (FAILURES[reason] ?? 'Não deu certo. Tente de novo.'));
+    return render();
+  }
+  if (arm) {
+    if (arm === armRequested) {
+      armRequested = null;
+      clearTimeout(armTimer);
+    }
+    const problem = ok ? '' : (ARM_FAILURES[reason] ?? 'Não deu certo. Tente de novo.');
+    if ($('tuning').open) say($('tuning-state'), problem);
+    else warn(problem);
+    return render();
+  }
   if (speed === requested) {
     requested = null;
     clearTimeout(replyTimer);
@@ -185,6 +230,61 @@ for (const button of buttons) {
     }, REPLY_MS);
     render();
   });
+}
+
+for (const button of armButtons) {
+  button.addEventListener('click', () => {
+    const arm = button.dataset.arm;
+    if (!board?.arm || socket.readyState !== WebSocket.OPEN || arm === (armRequested ?? board.armPending)) return;
+    warn('');
+    say($('tuning-state'), '');
+    armRequested = arm;
+    socket.send(JSON.stringify({ type: 'arm', arm }));
+    clearTimeout(armTimer);
+    armTimer = setTimeout(() => {
+      warn('O servidor não respondeu. Olhe o braço antes de tentar de novo.');
+      reconnect();
+    }, ARM_REPLY_MS);
+    render();
+  });
+}
+
+const slides = ['center', 'up', 'down'];
+const degrees = (id) => `${$(id).value}°`.replace('-', '−');
+
+function showSlides() {
+  for (const id of slides) say($(`${id}-value`), degrees(id));
+}
+
+// The sliders start from what the board has saved, and are then left alone while the dialog is open.
+$('tune').addEventListener('click', () => {
+  for (const id of slides) $(id).value = board.calibration[id];
+  for (const id of ['reverse', 'hold']) $(id).checked = board.calibration[id];
+  showSlides();
+  say($('tuning-state'), '');
+  $('tuning').showModal();
+});
+$('tuning').addEventListener('input', () => {
+  showSlides();
+  say($('tuning-state'), 'Ainda não salvo.');
+});
+$('close-tuning').addEventListener('click', () => $('tuning').close());
+
+$('save').addEventListener('click', () => {
+  if (saving || !board?.calibration || socket.readyState !== WebSocket.OPEN) return;
+  saving = true;
+  say($('tuning-state'), 'Salvando…');
+  const calibration = { reverse: $('reverse').checked, hold: $('hold').checked };
+  for (const id of slides) calibration[id] = Number($(id).value);
+  socket.send(JSON.stringify({ type: 'calibrate', calibration }));
+  saveTimer = setTimeout(reconnect, REPLY_MS);
+  render();
+});
+
+function saved(text) {
+  saving = false;
+  clearTimeout(saveTimer);
+  say($('tuning-state'), text);
 }
 
 setInterval(() => {
